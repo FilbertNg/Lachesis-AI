@@ -24,8 +24,8 @@
 
 ## Features
 
-- **Multilingual Speech Recognition** — Speak in English, Bahasa Indonesia, or Japanese via `faster-whisper` (local GPU inference)
-- **Character-Driven Responses** — Roleplay-focused LLM with per-sentence emotion tags, powered by free cloud APIs (OpenRouter, Groq, Gemini) with automatic fallback
+- **Multilingual Voice Input** — Speak via browser's Web Speech API; live transcript appears in chat box for review before sending
+- **Character-Driven Responses** — Roleplay-focused LLM with per-sentence emotion tags, powered by free cloud APIs (OpenRouter, Groq, Gemini) with automatic fallback chain
 - **Japanese Voice Synthesis** — Anime-style TTS via Style-Bert-VITS2 JP Extra running in Docker with GPU passthrough
 - **Live2D Avatar** — Real-time animated avatar with emotion-driven expressions, lip sync, and smooth transitions via `pixi-live2d-display`
 - **Dual Subtitles** — Synchronized Japanese + English subtitles, streamed sentence-by-sentence alongside audio
@@ -36,9 +36,9 @@
 ```
 ┌──────────────────────── BROWSER (React + Vite + TypeScript) ────────────────────────┐
 │                                                                                     │
-│  🎤 Microphone ──► Web Audio API ──► WebSocket ──► Backend                          |
+│  🎤 Microphone ──► Web Speech API ──► Live transcript in chat box ──► User sends     │
 │                                                                                     |
-│  🎭 Live2D Avatar (pixi-live2d-display + PixiJS v6)                                 |
+│  🎭 Live2D Avatar (pixi-live2d-display/cubism4 + PixiJS v6)                        │
 │       ▲                                                                             |
 │       ├── Lip Sync (audio amplitude from TTS output)                                |
 │       ├── Expression transitions (emotion tags per sentence)                        |
@@ -94,10 +94,10 @@
 | Layer | Technology | Notes |
 |-------|-----------|-------|
 | **Frontend** | React 19 + Vite + TypeScript | Browser-based SPA |
-| **Live2D** | `pixi-live2d-display` (PixiJS **v6**) | Expression & lip sync control |
+| **Live2D** | `pixi-live2d-display/cubism4` (PixiJS **v6**) | Expression & lip sync control |
 | **Backend** | FastAPI + WebSocket | Async Python, real-time streaming |
 | **LLM** | LangChain → OpenRouter / Groq / Gemini | Free cloud APIs with fallback chain |
-| **STT** | `faster-whisper` (Whisper medium, int8) | Local GPU inference, ~1.5 GB VRAM |
+| **Voice Input** | Web Speech API (browser-native) | Real-time live transcript in chat box |
 | **TTS** | Style-Bert-VITS2 JP Extra | **Docker** container with GPU passthrough |
 | **Agent** | LangChain + LangGraph | Spotify & Google Search tools |
 | **Observability** | Langfuse | LLM tracing & session analytics |
@@ -209,7 +209,7 @@ Lachesis_AI/
 │   │   │   └── TextInput.tsx             # Text chat fallback
 │   │   ├── hooks/
 │   │   │   ├── useWebSocket.ts           # WebSocket connection
-│   │   │   └── useAudioCapture.ts        # Microphone capture
+│   │   │   └── useSpeechRecognition.ts   # Browser-native voice-to-text
 │   │   └── lib/
 │   │       ├── live2d.ts                 # Live2D init + emotion control
 │   │       ├── sentenceParser.ts         # Frontend sentence parser
@@ -260,11 +260,10 @@ The core innovation is a **sentence-by-sentence streaming pipeline** that keeps 
 
 The system tries providers in order, automatically falling back on rate limits or errors:
 
-1. **OpenRouter** — DeepSeek V4 Flash (best quality, 1M context)
+1. **OpenRouter** — GPT-OSS-120B (free, strong general-purpose)
 2. **Groq** — Qwen3 32B (fastest, 300-1000 tok/s)
-3. **OpenRouter** — MiniMax M2.5 (strong roleplay dialogue)
-4. **Gemini** — 2.5 Flash (thinking mode)
-5. **Local** — Ollama Qwen3 8B (offline fallback, uses VRAM)
+3. **Gemini** — 2.5 Flash (thinking mode)
+4. **Local** — Ollama Qwen3 8B (offline fallback, uses VRAM)
 
 ## Implementation Status
 

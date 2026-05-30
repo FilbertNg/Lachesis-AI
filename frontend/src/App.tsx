@@ -1,6 +1,6 @@
 import { useCallback, useState } from "react";
 import { useWebSocket } from "./hooks/useWebSocket";
-import { useAudioCapture } from "./hooks/useAudioCapture";
+import { useSpeechRecognition } from "./hooks/useSpeechRecognition";
 import { TextInput } from "./components/TextInput";
 import { SubtitleOverlay } from "./components/SubtitleOverlay";
 import { AudioPlayer } from "./components/AudioPlayer";
@@ -12,36 +12,40 @@ export default function App() {
     isConnected,
     isStreaming,
     sendText,
-    send,
     currentEmotion,
-    lastTranscription,
     audioChunk,
   } = useWebSocket();
 
-  // Amplitude for lip sync (used by Live2D in Session 5)
+  // Amplitude for lip sync (used by Live2D)
   const [amplitude, setAmplitude] = useState(0);
 
   // Agent mode toggle (enables tool calling for Spotify/Google Search)
   const [useAgent, setUseAgent] = useState(false);
 
-  const handleAudioReady = useCallback(
-    (base64Wav: string) => {
-      // Clear previous response and send audio to backend
-      send({ type: "audio", data: base64Wav });
-    },
-    [send],
-  );
-
-  const { isRecording, startRecording, stopRecording } =
-    useAudioCapture(handleAudioReady);
+  // Real-time speech recognition → text input
+  const {
+    transcript,
+    isListening,
+    isAvailable: speechAvailable,
+    startListening,
+    stopListening,
+  } = useSpeechRecognition();
 
   const handleMicToggle = useCallback(() => {
-    if (isRecording) {
-      stopRecording();
+    if (isListening) {
+      stopListening();
     } else {
-      startRecording();
+      startListening();
     }
-  }, [isRecording, startRecording, stopRecording]);
+  }, [isListening, startListening, stopListening]);
+
+  // Clear transcript when user sends the message
+  const handleSend = useCallback(
+    (text: string) => {
+      sendText(text, useAgent);
+    },
+    [sendText, useAgent],
+  );
 
   return (
     <div className="app">
@@ -77,31 +81,27 @@ export default function App() {
           />
         </div>
 
-        {/* Transcription feedback */}
-        {lastTranscription && (
-          <div className="transcription-bar">
-            <span className="transcription-label">You said:</span>
-            <span className="transcription-text">{lastTranscription}</span>
-          </div>
-        )}
-
         {/* Subtitle overlay */}
         <SubtitleOverlay sentences={sentences} isStreaming={isStreaming} />
 
-        {/* Mic button */}
+        {/* Mic button — toggles speech recognition into text input */}
         <div className="mic-area">
           <button
-            className={`mic-button ${isRecording ? "recording" : ""}`}
+            className={`mic-button ${isListening ? "recording" : ""}`}
             onClick={handleMicToggle}
-            disabled={!isConnected || isStreaming}
-            title={isRecording ? "Stop recording" : "Start voice input"}
+            disabled={!speechAvailable || isStreaming}
+            title={isListening ? "Stop listening" : "Start voice input"}
           >
-            {isRecording ? "⏹" : "🎤"}
+            {isListening ? "⏹" : "🎤"}
           </button>
         </div>
 
-        {/* Text input */}
-        <TextInput onSend={(text) => sendText(text, useAgent)} disabled={!isConnected} />
+        {/* Text input — receives live transcript from mic */}
+        <TextInput
+          onSend={handleSend}
+          disabled={!isConnected}
+          externalValue={transcript}
+        />
       </main>
     </div>
   );

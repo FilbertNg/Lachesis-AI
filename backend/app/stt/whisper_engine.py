@@ -9,6 +9,8 @@ from __future__ import annotations
 import io
 import logging
 import os
+import sys
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -20,17 +22,76 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _ensure_cuda_dlls_on_path() -> None:
+    """Add NVIDIA CUDA DLLs from pip packages to PATH (Windows).
+
+    The nvidia-cublas-cu12 etc. packages install DLLs under
+    site-packages/nvidia/cublas/bin/ but CTranslate2 can't find them
+    unless they're on the system PATH. This mirrors what PyTorch does.
+    """
+    if sys.platform != "win32":
+        return
+
+    import importlib
+
+    for pkg_name in ("nvidia.cublas", "nvidia.cuda_nvrtc"):
+        try:
+            mod = importlib.import_module(pkg_name)
+            # Namespace packages have __path__ but __file__ may be None
+            pkg_path = getattr(mod, "__path__", None)
+            if not pkg_path:
+                continue
+            bin_dir = Path(list(pkg_path)[0]) / "bin"
+            if bin_dir.is_dir() and str(bin_dir) not in os.environ.get("PATH", ""):
+                os.add_dll_directory(str(bin_dir))
+                os.environ["PATH"] = str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
+                logger.debug("Added CUDA DLL dir: %s", bin_dir)
+        except (ImportError, AttributeError, OSError):
+            pass
+
+
+# Ensure CUDA DLLs are findable before any GPU inference
+_ensure_cuda_dlls_on_path()
+
+
 class WhisperEngine:
     """Speech-to-text engine using faster-whisper with CTranslate2 backend."""
+
+    @staticmethod
+    def _detect_device() -> str:
+        """Try CUDA, fall back to CPU if runtime libraries are missing."""
+        try:
+            import ctranslate2
+            if ctranslate2.get_cuda_device_count() > 0:
+                logger.info("CUDA device detected — using GPU for STT")
+                return "cuda"
+        except Exception:
+            pass
+
+        logger.warning(
+            "CUDA not available (missing runtime libraries or no GPU). "
+            "STT will use CPU — slower but functional. "
+            "Install CUDA 12 runtime or set WHISPER_DEVICE=cuda to enable GPU."
+        )
+        return "cpu"
 
     def __init__(
         self,
         model_size: str | None = None,
-        device: str = "cuda",
-        compute_type: str = "int8",
+        device: str | None = None,
+        compute_type: str | None = None,
     ) -> None:
         model_size = model_size or os.getenv("WHISPER_MODEL_SIZE", "medium")
         compute_type = compute_type or os.getenv("WHISPER_COMPUTE_TYPE", "int8")
+        device = device or os.getenv("WHISPER_DEVICE")
+
+        # Auto-detect: try CUDA first, fall back to CPU if libraries are missing
+        if device is None:
+            device = self._detect_device()
+
+        # Adjust compute type for CPU
+        if device == "cpu" and compute_type == "int8":
+            compute_type = "int8"  # int8 works on CPU too
 
         logger.info(
             "Loading Whisper model: size=%s, device=%s, compute_type=%s",
@@ -45,7 +106,7 @@ class WhisperEngine:
             compute_type=compute_type,
         )
         self._model_size = model_size
-        logger.info("Whisper model '%s' loaded successfully", model_size)
+        logger.info("Whisper model '%s' loaded successfully on %s", model_size, device)
 
     def transcribe(
         self,

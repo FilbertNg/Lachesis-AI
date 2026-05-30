@@ -1,12 +1,21 @@
-import { useState, useCallback, type KeyboardEvent } from "react";
+import { useState, useCallback, useEffect, type KeyboardEvent } from "react";
 
 interface TextInputProps {
   onSend: (text: string) => void;
   disabled?: boolean;
+  /** External value to inject (e.g. live speech transcript). */
+  externalValue?: string;
 }
 
-export function TextInput({ onSend, disabled }: TextInputProps) {
+export function TextInput({ onSend, disabled, externalValue }: TextInputProps) {
   const [text, setText] = useState("");
+
+  // Sync external value (speech transcript) into the input
+  useEffect(() => {
+    if (externalValue !== undefined) {
+      setText(externalValue);
+    }
+  }, [externalValue]);
 
   const handleSend = useCallback(() => {
     if (!text.trim()) return;
@@ -30,7 +39,7 @@ export function TextInput({ onSend, disabled }: TextInputProps) {
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={handleKeyDown}
-        placeholder="Type a message... (Enter to send)"
+        placeholder="Type or speak a message... (Enter to send)"
         disabled={disabled}
         rows={2}
       />

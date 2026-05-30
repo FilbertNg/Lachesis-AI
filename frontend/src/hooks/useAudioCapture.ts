@@ -124,10 +124,15 @@ export function useAudioCapture(
           // Encode as 16-bit WAV at 16kHz
           const wavBuffer = encodeWav(pcm, audioBuffer.sampleRate);
 
-          // Convert to base64
-          const base64 = btoa(
-            String.fromCharCode(...new Uint8Array(wavBuffer)),
-          );
+          // Convert to base64 (chunked to avoid call stack overflow on large files)
+          const bytes = new Uint8Array(wavBuffer);
+          let binary = "";
+          const chunkSize = 8192;
+          for (let i = 0; i < bytes.length; i += chunkSize) {
+            const chunk = bytes.subarray(i, i + chunkSize);
+            binary += String.fromCharCode(...chunk);
+          }
+          const base64 = btoa(binary);
           onAudioReady(base64);
         } catch (err) {
           console.error("[AudioCapture] WebM→WAV conversion failed:", err);

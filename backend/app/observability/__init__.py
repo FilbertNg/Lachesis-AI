@@ -34,14 +34,12 @@ def get_langfuse_handler():
         return None
 
     if _handler is None:
-        from langfuse.callback import CallbackHandler
+        from langfuse.langchain import CallbackHandler
 
-        base_url = os.getenv("LANGFUSE_BASE_URL", "https://cloud.langfuse.com")
-        _handler = CallbackHandler(
-            public_key=public,
-            secret_key=secret,
-            host=base_url,
-        )
+        # langfuse v4 reads secret_key and host from env vars automatically:
+        #   LANGFUSE_SECRET_KEY, LANGFUSE_PUBLIC_KEY, LANGFUSE_BASE_URL
+        _handler = CallbackHandler(public_key=public)
+        base_url = os.getenv("LANGFUSE_BASE_URL", "https://jp.cloud.langfuse.com")
         logger.info("Langfuse tracing enabled (%s)", base_url)
 
     return _handler

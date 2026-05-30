@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 def get_openrouter_llm(
-    model: str = "deepseek/deepseek-v4-flash:free",
+    model: str = "openai/gpt-oss-120b:free",
 ) -> ChatOpenAI:
     """OpenRouter — OpenAI-compatible, best quality free models."""
     return ChatOpenAI(
