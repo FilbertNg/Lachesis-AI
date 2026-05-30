@@ -1,0 +1,160 @@
+import { useRef, useEffect, useCallback, useState } from "react";
+
+/**
+ * AudioPlayer — queues and plays TTS audio chunks from the WebSocket.
+ *
+ * Receives base64-encoded WAV audio via the `audioChunk` prop,
+ * decodes it, and plays it in sequence using the Web Audio API.
+ * Also provides amplitude data for lip sync (future Live2D integration).
+ */
+
+interface AudioPlayerProps {
+  /** Base64-encoded WAV audio data. Each new chunk is queued for sequential playback. */
+  audioChunk: string | null;
+  /** Callback with current amplitude (0-1) for lip sync. */
+  onAmplitude?: (amplitude: number) => void;
+}
+
+export function AudioPlayer({ audioChunk, onAmplitude }: AudioPlayerProps) {
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const queueRef = useRef<string[]>([]);
+  const isPlayingRef = useRef(false);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const animFrameRef = useRef<number>(0);
+
+  // Initialize AudioContext on first use
+  const getAudioContext = useCallback(() => {
+    if (!audioContextRef.current) {
+      const ctx = new AudioContext();
+      audioContextRef.current = ctx;
+
+      // Create analyser for amplitude (lip sync)
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.connect(ctx.destination);
+      analyserRef.current = analyser;
+    }
+    return audioContextRef.current;
+  }, []);
+
+  // Amplitude analysis loop for lip sync
+  const startAmplitudeLoop = useCallback(() => {
+    if (!analyserRef.current || !onAmplitude) return;
+
+    const analyser = analyserRef.current;
+    const dataArray = new Uint8Array(analyser.frequencyBinCount);
+
+    const tick = () => {
+      analyser.getByteFrequencyData(dataArray);
+      // Calculate RMS amplitude
+      let sum = 0;
+      for (let i = 0; i < dataArray.length; i++) {
+        sum += dataArray[i];
+      }
+      const avg = sum / dataArray.length / 255; // Normalize to 0-1
+      onAmplitude(avg);
+      animFrameRef.current = requestAnimationFrame(tick);
+    };
+
+    animFrameRef.current = requestAnimationFrame(tick);
+  }, [onAmplitude]);
+
+  const stopAmplitudeLoop = useCallback(() => {
+    if (animFrameRef.current) {
+      cancelAnimationFrame(animFrameRef.current);
+      animFrameRef.current = 0;
+    }
+    onAmplitude?.(0);
+  }, [onAmplitude]);
+
+  // Process a single audio chunk from the queue
+  const playNext = useCallback(async () => {
+    if (queueRef.current.length === 0) {
+      isPlayingRef.current = false;
+      stopAmplitudeLoop();
+      return;
+    }
+
+    isPlayingRef.current = true;
+    startAmplitudeLoop();
+
+    const base64Audio = queueRef.current.shift()!;
+    const ctx = getAudioContext();
+
+    try {
+      // Resume context if suspended (browser autoplay policy)
+      if (ctx.state === "suspended") {
+        await ctx.resume();
+      }
+
+      // Decode base64 to ArrayBuffer
+      const binaryString = atob(base64Audio);
+      const bytes = new Uint8Array(binaryString.length);
+      for (let i = 0; i < binaryString.length; i++) {
+        bytes[i] = binaryString.charCodeAt(i);
+      }
+
+      // Decode audio data
+      const audioBuffer = await ctx.decodeAudioData(bytes.buffer);
+
+      // Play through analyser for amplitude data
+      const source = ctx.createBufferSource();
+      source.buffer = audioBuffer;
+      source.connect(analyserRef.current!);
+
+      // Wait for playback to finish, then play next
+      await new Promise<void>((resolve) => {
+        source.onended = () => resolve();
+        source.start(0);
+      });
+
+      // Play next chunk in queue
+      await playNext();
+    } catch (err) {
+      console.error("[AudioPlayer] Error playing audio chunk:", err);
+      // Skip failed chunk and continue
+      await playNext();
+    }
+  }, [getAudioContext, startAmplitudeLoop, stopAmplitudeLoop]);
+
+  // Enqueue new audio chunks
+  useEffect(() => {
+    if (!audioChunk) return;
+
+    queueRef.current.push(audioChunk);
+
+    // If not currently playing, start playback
+    if (!isPlayingRef.current) {
+      playNext();
+    }
+  }, [audioChunk, playNext]);
+
+  // Cleanup on unmount
+  useEffect(() => {
+    return () => {
+      stopAmplitudeLoop();
+      if (audioContextRef.current) {
+        audioContextRef.current.close();
+      }
+    };
+  }, [stopAmplitudeLoop]);
+
+  // This component doesn't render anything visible
+  // Audio status is reflected via isPlaying state (exported for parent use)
+  return null;
+}
+
+/**
+ * Hook to extract audio chunks from the WebSocket messages
+ * and manage the AudioPlayer state.
+ */
+export function useAudioQueue() {
+  const [audioChunk, setAudioChunk] = useState<string | null>(null);
+  const [amplitude, setAmplitude] = useState(0);
+
+  const enqueueAudio = useCallback((base64Data: string) => {
+    setAudioChunk(base64Data);
+  }, []);
+
+  return { audioChunk, amplitude, setAmplitude, enqueueAudio };
+}

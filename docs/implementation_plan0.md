@@ -173,13 +173,13 @@ Lachesis_AI/
 - [x] **S3.CHECKPOINT** — Verify: Speak into mic, see your words transcribed, then LLM responds with JP + EN text
 
 ### Session 4: Voice Output (TTS)
-- [ ] **S4.1** — Set up Style-Bert-VITS2 JP Extra (install + download a default JP voice model)
-- [ ] **S4.2** — Implement `bert_vits.py` TTS engine with emotion style control
-- [ ] **S4.3** — Implement growing context buffer (sentence N uses text from 1..N)
-- [ ] **S4.4** — Implement `sentence_router.py` to dispatch sentences to TTS + WebSocket
-- [ ] **S4.5** — Add audio chunk WebSocket message type (send synthesized audio to browser)
-- [ ] **S4.6** — Implement `AudioPlayer` component (queue + play audio chunks)
-- [ ] **S4.CHECKPOINT** — Verify: Speak → LLM responds → hear Japanese voice output, sentence by sentence
+- [x] **S4.1** — Set up Style-Bert-VITS2 JP Extra (install + download a default JP voice model)
+- [x] **S4.2** — Implement `bert_vits.py` TTS engine with emotion style control
+- [x] **S4.3** — Implement growing context buffer (sentence N uses text from 1..N)
+- [x] **S4.4** — Implement `sentence_router.py` to dispatch sentences to TTS + WebSocket
+- [x] **S4.5** — Add audio chunk WebSocket message type (send synthesized audio to browser)
+- [x] **S4.6** — Implement `AudioPlayer` component (queue + play audio chunks)
+- [x] **S4.CHECKPOINT** — Verify: Speak → LLM responds → hear Japanese voice output, sentence by sentence
 
 ### Session 5: Live2D Avatar
 - [ ] **S5.1** — Download a free Live2D model (Hiyori sample) to `public/live2d/`

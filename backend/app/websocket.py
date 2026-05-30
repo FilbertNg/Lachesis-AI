@@ -1,4 +1,4 @@
-"""WebSocket handler for text and audio chat."""
+"""WebSocket handler for text and audio chat with TTS support."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from app.llm.provider import get_llm
 
 if TYPE_CHECKING:
     from app.stt.whisper_engine import WhisperEngine
+    from app.tts.bert_vits import TTSEngine
 
 logger = logging.getLogger(__name__)
 
@@ -21,11 +22,19 @@ logger = logging.getLogger(__name__)
 _STREAM_BUFFER_SEPARATOR = "\n"
 
 
-async def handle_text_chat(websocket: WebSocket, user_message: str) -> None:
+async def handle_text_chat(
+    websocket: WebSocket,
+    user_message: str,
+    tts_engine: TTSEngine | None = None,
+) -> None:
     """Handle a text chat message: send to LLM, stream parsed sentences back.
 
+    If tts_engine is provided, also synthesizes audio for each sentence.
+
     Protocol (Server → Client):
+        {"type": "emotion", "emotion": "..."}
         {"type": "sentence", "emotion": "...", "japanese": "...", "english": "..."}
+        {"type": "audio", "data": "<base64>"}
         {"type": "done"}
         {"type": "error", "message": "..."}
     """
@@ -34,6 +43,12 @@ async def handle_text_chat(websocket: WebSocket, user_message: str) -> None:
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": user_message},
     ]
+
+    # Set up sentence router if TTS is available
+    router = None
+    if tts_engine is not None:
+        from app.pipeline.sentence_router import SentenceRouter
+        router = SentenceRouter(tts_engine, websocket)
 
     # Buffer for accumulating incomplete lines from streaming chunks
     line_buffer = ""
@@ -57,12 +72,15 @@ async def handle_text_chat(websocket: WebSocket, user_message: str) -> None:
                 if sentences:
                     line_buffer = ""
                     for sentence in sentences:
-                        await websocket.send_json({
-                            "type": "sentence",
-                            "emotion": sentence.emotion,
-                            "japanese": sentence.japanese,
-                            "english": sentence.english,
-                        })
+                        if router:
+                            await router.dispatch(sentence)
+                        else:
+                            await websocket.send_json({
+                                "type": "sentence",
+                                "emotion": sentence.emotion,
+                                "japanese": sentence.japanese,
+                                "english": sentence.english,
+                            })
                 continue
 
             # Process all complete lines; keep the last (possibly incomplete) segment
@@ -72,6 +90,23 @@ async def handle_text_chat(websocket: WebSocket, user_message: str) -> None:
             for line in complete_lines:
                 sentences = parse_stream(line)
                 for sentence in sentences:
+                    if router:
+                        await router.dispatch(sentence)
+                    else:
+                        await websocket.send_json({
+                            "type": "sentence",
+                            "emotion": sentence.emotion,
+                            "japanese": sentence.japanese,
+                            "english": sentence.english,
+                        })
+
+        # Flush any remaining content in the buffer
+        if line_buffer.strip():
+            sentences = parse_stream(line_buffer)
+            for sentence in sentences:
+                if router:
+                    await router.dispatch(sentence)
+                else:
                     await websocket.send_json({
                         "type": "sentence",
                         "emotion": sentence.emotion,
@@ -79,16 +114,9 @@ async def handle_text_chat(websocket: WebSocket, user_message: str) -> None:
                         "english": sentence.english,
                     })
 
-        # Flush any remaining content in the buffer
-        if line_buffer.strip():
-            sentences = parse_stream(line_buffer)
-            for sentence in sentences:
-                await websocket.send_json({
-                    "type": "sentence",
-                    "emotion": sentence.emotion,
-                    "japanese": sentence.japanese,
-                    "english": sentence.english,
-                })
+        # Wait for all TTS tasks to complete
+        if router:
+            await router.flush()
 
         await websocket.send_json({"type": "done"})
 
@@ -101,6 +129,7 @@ async def handle_audio_chat(
     websocket: WebSocket,
     audio_data_b64: str,
     stt_engine: WhisperEngine,
+    tts_engine: TTSEngine | None = None,
 ) -> None:
     """Handle an audio chat message: decode → STT → LLM → stream sentences.
 
@@ -108,7 +137,7 @@ async def handle_audio_chat(
 
     Protocol (Server → Client):
         {"type": "transcription", "text": "..."}
-        Then same as handle_text_chat (sentences + done).
+        Then same as handle_text_chat (sentences + audio + done).
     """
     try:
         # Decode base64 audio
@@ -129,8 +158,8 @@ async def handle_audio_chat(
         # Send transcription to client so they can see what was heard
         await websocket.send_json({"type": "transcription", "text": text})
 
-        # Feed transcription to LLM text pipeline
-        await handle_text_chat(websocket, text)
+        # Feed transcription to LLM text pipeline (with TTS)
+        await handle_text_chat(websocket, text, tts_engine=tts_engine)
 
     except Exception as e:
         logger.error("Error in audio chat handler: %s", e, exc_info=True)

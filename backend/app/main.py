@@ -14,13 +14,15 @@ from app.websocket import handle_audio_chat, handle_text_chat
 
 if TYPE_CHECKING:
     from app.stt.whisper_engine import WhisperEngine
+    from app.tts.bert_vits import TTSEngine
 
 load_dotenv()
 
 logger = logging.getLogger(__name__)
 
-# Lazy-loaded STT engine (loaded once on first audio message)
+# Lazy-loaded engines (loaded once on first use)
 _stt_engine: WhisperEngine | None = None
+_tts_engine: TTSEngine | None = None
 
 
 def get_stt_engine() -> WhisperEngine:
@@ -35,15 +37,32 @@ def get_stt_engine() -> WhisperEngine:
     return _stt_engine
 
 
+def get_tts_engine() -> TTSEngine:
+    """Get or lazily initialize the TTS engine."""
+    global _tts_engine
+    if _tts_engine is None:
+        from app.tts.bert_vits import TTSEngine
+
+        logger.info("Initializing TTS engine (Style-Bert-VITS2 client)...")
+        _tts_engine = TTSEngine()
+        logger.info("TTS engine ready")
+    return _tts_engine
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan — startup and shutdown hooks."""
-    # STT engine is lazy-loaded on first use to keep startup fast
-    logger.info("Lachesis AI starting up — STT engine will load on first audio request")
+    logger.info(
+        "Lachesis AI starting up — "
+        "STT/TTS engines will load on first request"
+    )
     yield
-    # Shutdown
-    global _stt_engine
+    # Shutdown: close TTS HTTP client
+    global _stt_engine, _tts_engine
+    if _tts_engine is not None:
+        await _tts_engine.close()
     _stt_engine = None
+    _tts_engine = None
 
 
 app = FastAPI(title="Lachesis AI", version="0.1.0", lifespan=lifespan)
@@ -65,7 +84,7 @@ async def health() -> dict[str, str]:
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket) -> None:
-    """WebSocket endpoint for real-time text/audio chat."""
+    """WebSocket endpoint for real-time text/audio chat with TTS."""
     await websocket.accept()
     try:
         while True:
@@ -73,11 +92,13 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             msg_type = data.get("type")
 
             if msg_type == "text":
-                await handle_text_chat(websocket, data["text"])
+                tts = get_tts_engine()
+                await handle_text_chat(websocket, data["text"], tts_engine=tts)
 
             elif msg_type == "audio":
                 stt = get_stt_engine()
-                await handle_audio_chat(websocket, data["data"], stt)
+                tts = get_tts_engine()
+                await handle_audio_chat(websocket, data["data"], stt, tts_engine=tts)
 
             else:
                 await websocket.send_json({

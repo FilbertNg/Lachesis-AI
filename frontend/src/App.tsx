@@ -1,8 +1,9 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { useWebSocket } from "./hooks/useWebSocket";
 import { useAudioCapture } from "./hooks/useAudioCapture";
 import { TextInput } from "./components/TextInput";
 import { SubtitleOverlay } from "./components/SubtitleOverlay";
+import { AudioPlayer } from "./components/AudioPlayer";
 
 export default function App() {
   const {
@@ -13,7 +14,11 @@ export default function App() {
     send,
     currentEmotion,
     lastTranscription,
+    audioChunk,
   } = useWebSocket();
+
+  // Amplitude for lip sync (used by Live2D in Session 5)
+  const [amplitude, setAmplitude] = useState(0);
 
   const handleAudioReady = useCallback(
     (base64Wav: string) => {
@@ -49,10 +54,13 @@ export default function App() {
       </header>
 
       <main className="app-main">
+        {/* Audio player (invisible — handles TTS audio playback) */}
+        <AudioPlayer audioChunk={audioChunk} onAmplitude={setAmplitude} />
+
         {/* Live2D avatar area — placeholder for Session 5 */}
         <div className="avatar-area">
           <div className="avatar-placeholder">
-            <span role="img" aria-label="avatar">
+            <span role="img" aria-label="avatar" style={{ opacity: 0.5 + amplitude * 0.5 }}>
               👧
             </span>
             <p>Live2D Avatar</p>

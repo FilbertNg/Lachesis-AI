@@ -9,3 +9,16 @@ wheels/
 # Virtual environments
 .venv
 .env
+
+# Style-Bert-VITS2 server (large — managed via Docker)
+tts-server/venv/
+tts-server/model_assets/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# IDE
+.vscode/
+.idea/
+tts-server/

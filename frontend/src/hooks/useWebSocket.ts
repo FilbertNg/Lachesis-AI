@@ -18,6 +18,8 @@ export interface UseWebSocketReturn {
   currentEmotion: string;
   /** Latest STT transcription text. */
   lastTranscription: string | null;
+  /** Latest audio chunk (base64 WAV) for AudioPlayer. */
+  audioChunk: string | null;
 }
 
 export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
@@ -27,6 +29,7 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
   const [isStreaming, setIsStreaming] = useState(false);
   const [currentEmotion, setCurrentEmotion] = useState("neutral");
   const [lastTranscription, setLastTranscription] = useState<string | null>(null);
+  const [audioChunk, setAudioChunk] = useState<string | null>(null);
 
   useEffect(() => {
     const ws = new WebSocket(url);
@@ -63,6 +66,11 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
           setLastTranscription(data.text);
           break;
 
+        case "audio":
+          // Pass audio chunk to AudioPlayer component
+          setAudioChunk(data.data);
+          break;
+
         case "done":
           setIsStreaming(false);
           break;
@@ -70,10 +78,6 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
         case "error":
           console.error("[WS] Server error:", data.message);
           setIsStreaming(false);
-          break;
-
-        default:
-          // Audio chunks are handled by AudioPlayer component
           break;
       }
     };
@@ -91,6 +95,7 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
     setSentences([]); // Clear previous response
     setCurrentEmotion("neutral");
     setLastTranscription(null);
+    setAudioChunk(null);
     setIsStreaming(true);
     wsRef.current?.send(JSON.stringify({ type: "text", text }));
   }, []);
@@ -107,5 +112,6 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
     send,
     currentEmotion,
     lastTranscription,
+    audioChunk,
   };
 }
