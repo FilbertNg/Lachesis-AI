@@ -1,0 +1,315 @@
+/* ── Reset & Base ──────────────────────────────────────────────────────── */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+:root {
+  --bg: #0f0f1a;
+  --surface: #1a1a2e;
+  --surface-hover: #252545;
+  --text: #e0e0e0;
+  --text-muted: #888;
+  --accent: #7c3aed;
+  --accent-hover: #6d28d9;
+  --border: #2a2a4a;
+  --radius: 12px;
+  --font: "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+html,
+body {
+  height: 100%;
+  font-family: var(--font);
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.5;
+}
+
+#root {
+  height: 100%;
+}
+
+/* ── App Layout ───────────────────────────────────────────────────────── */
+
+.app {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  max-width: 800px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+.app-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.app-header h1 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  background: linear-gradient(135deg, #7c3aed, #a78bfa);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.status-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  transition: background 0.3s;
+}
+
+.status-dot.connected {
+  background: #22c55e;
+}
+
+.streaming-badge {
+  background: var(--accent);
+  color: white;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  animation: pulse 1.5s infinite;
+}
+
+.emotion-badge {
+  background: var(--surface-hover);
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+}
+
+@keyframes pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.6;
+  }
+}
+
+/* ── Main Content ─────────────────────────────────────────────────────── */
+
+.app-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 16px 0;
+  overflow: hidden;
+}
+
+/* ── Avatar Area ──────────────────────────────────────────────────────── */
+
+.avatar-area {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 200px;
+}
+
+.avatar-placeholder {
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.avatar-placeholder span {
+  font-size: 4rem;
+}
+
+.avatar-placeholder p {
+  margin-top: 8px;
+  font-size: 0.9rem;
+}
+
+.avatar-placeholder .hint {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  opacity: 0.6;
+}
+
+/* ── Subtitle Overlay ─────────────────────────────────────────────────── */
+
+.subtitle-overlay {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 300px;
+  overflow-y: auto;
+  padding: 12px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+}
+
+.subtitle-overlay.empty {
+  align-items: center;
+  justify-content: center;
+  min-height: 80px;
+}
+
+.subtitle-overlay .placeholder {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.subtitle-line {
+  padding: 8px 12px;
+  border-left: 3px solid var(--text-muted);
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.03);
+  animation: fadeIn 0.3s ease;
+}
+
+.subtitle-line.latest {
+  background: rgba(124, 58, 237, 0.08);
+}
+
+@keyframes fadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.emotion-tag {
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.japanese-text {
+  font-size: 1.1rem;
+  margin-top: 2px;
+  line-height: 1.6;
+}
+
+.english-text {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+/* ── Mic Area ─────────────────────────────────────────────────────────── */
+
+.mic-area {
+  display: flex;
+  justify-content: center;
+}
+
+.mic-button {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  font-size: 1.25rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.mic-button:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+}
+
+.mic-button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ── Text Input ───────────────────────────────────────────────────────── */
+
+.text-input {
+  display: flex;
+  gap: 8px;
+  padding-bottom: 16px;
+}
+
+.text-input textarea {
+  flex: 1;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 0.95rem;
+  resize: none;
+  transition: border-color 0.2s;
+}
+
+.text-input textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.text-input textarea::placeholder {
+  color: var(--text-muted);
+}
+
+.text-input textarea:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.text-input button {
+  padding: 10px 20px;
+  border: none;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: white;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+
+.text-input button:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.text-input button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ── Scrollbar ────────────────────────────────────────────────────────── */
+
+.subtitle-overlay::-webkit-scrollbar {
+  width: 4px;
+}
+
+.subtitle-overlay::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.subtitle-overlay::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}

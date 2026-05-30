@@ -1,0 +1,95 @@
+import { useRef, useEffect, useCallback, useState } from "react";
+import type { SentenceMessage, ServerMessage } from "../types";
+
+const WS_URL = "ws://localhost:8000/ws";
+
+export interface UseWebSocketReturn {
+  /** All sentences received in the current response cycle. */
+  sentences: SentenceMessage[];
+  /** Whether the WebSocket is currently connected. */
+  isConnected: boolean;
+  /** Whether the AI is currently streaming a response. */
+  isStreaming: boolean;
+  /** Send a text message to the backend. */
+  sendText: (text: string) => void;
+  /** Send raw data (audio chunks, etc.) to the backend. */
+  send: (data: object) => void;
+  /** Current emotion from the latest message. */
+  currentEmotion: string;
+}
+
+export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
+  const wsRef = useRef<WebSocket | null>(null);
+  const [sentences, setSentences] = useState<SentenceMessage[]>([]);
+  const [isConnected, setIsConnected] = useState(false);
+  const [isStreaming, setIsStreaming] = useState(false);
+  const [currentEmotion, setCurrentEmotion] = useState("neutral");
+
+  useEffect(() => {
+    const ws = new WebSocket(url);
+
+    ws.onopen = () => {
+      setIsConnected(true);
+      console.log("[WS] Connected to", url);
+    };
+
+    ws.onclose = () => {
+      setIsConnected(false);
+      setIsStreaming(false);
+      console.log("[WS] Disconnected");
+    };
+
+    ws.onerror = (event) => {
+      console.error("[WS] Error:", event);
+    };
+
+    ws.onmessage = (event) => {
+      const data: ServerMessage = JSON.parse(event.data);
+
+      switch (data.type) {
+        case "sentence":
+          setCurrentEmotion(data.emotion);
+          setSentences((prev) => [...prev, data]);
+          break;
+
+        case "emotion":
+          setCurrentEmotion(data.emotion);
+          break;
+
+        case "done":
+          setIsStreaming(false);
+          break;
+
+        case "error":
+          console.error("[WS] Server error:", data.message);
+          setIsStreaming(false);
+          break;
+
+        default:
+          // Audio chunks are handled by AudioPlayer component
+          break;
+      }
+    };
+
+    wsRef.current = ws;
+
+    return () => {
+      ws.close();
+      wsRef.current = null;
+    };
+  }, [url]);
+
+  const sendText = useCallback((text: string) => {
+    if (!text.trim()) return;
+    setSentences([]); // Clear previous response
+    setCurrentEmotion("neutral");
+    setIsStreaming(true);
+    wsRef.current?.send(JSON.stringify({ type: "text", text }));
+  }, []);
+
+  const send = useCallback((data: object) => {
+    wsRef.current?.send(JSON.stringify(data));
+  }, []);
+
+  return { sentences, isConnected, isStreaming, sendText, send, currentEmotion };
+}

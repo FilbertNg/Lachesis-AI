@@ -62,24 +62,8 @@ All cloud APIs use the OpenAI-compatible SDK (`langchain-openai`). OpenRouter an
 
 ### Observability — Langfuse (LLM Tracing)
 
-Langfuse traces every LLM call so you can debug latency, token usage, and output quality. It's open source and free to self-host.
+Install the Langfuse AI skill from github.com/langfuse/skills and use it to add tracing to this application with Langfuse following best practices.
 
-**Setup options** (pick one):
-1. **Self-hosted (free, local)**: `docker compose up` with Langfuse's official compose file from https://github.com/langfuse/langfuse/blob/main/docker-compose.yml — runs on `http://localhost:3000`
-2. **Langfuse Cloud (free tier)**: Sign up at https://cloud.langfuse.com — no setup, limited free quota
-
-**Integration with LangChain**: Just add the callback handler to every LLM call:
-```python
-from langfuse.langchain import CallbackHandler
-
-# Auto-reads LANGFUSE_PUBLIC_KEY, LANGFUSE_SECRET_KEY, LANGFUSE_URL from env
-langfuse_handler = CallbackHandler()
-
-# Add to any LangChain invoke/stream call:
-llm.astream(messages, config={"callbacks": [langfuse_handler]})
-```
-
-This automatically traces: input prompts, output tokens, latency, model used, errors, and full chain execution. View traces at your Langfuse dashboard (e.g. `http://localhost:3000`).
 
 ### Gotchas
 
@@ -172,13 +156,13 @@ Lachesis_AI/
 - [x] **S1.CHECKPOINT** — Verify: `uv run pytest` passes, WebSocket text chat works with curl/websocat, Langfuse dashboard shows traces
 
 ### Session 2: Frontend Foundation + Text Chat
-- [ ] **S2.1** — Scaffold React + Vite + TypeScript project
-- [ ] **S2.2** — Install pixi-live2d-display (PixiJS v6) + dependencies
-- [ ] **S2.3** — Implement WebSocket hook (`useWebSocket`)
-- [ ] **S2.4** — Implement sentence parser on frontend
-- [ ] **S2.5** — Build text chat UI with subtitle display (JP + EN)
-- [ ] **S2.6** — Connect text input → WebSocket → LLM → subtitle rendering
-- [ ] **S2.CHECKPOINT** — Verify: Open browser, type message, see streaming JP + EN sentences with emotion tags
+- [x] **S2.1** — Scaffold React + Vite + TypeScript project
+- [x] **S2.2** — Install pixi-live2d-display (PixiJS v6) + dependencies
+- [x] **S2.3** — Implement WebSocket hook (`useWebSocket`)
+- [x] **S2.4** — Implement sentence parser on frontend
+- [x] **S2.5** — Build text chat UI with subtitle display (JP + EN)
+- [x] **S2.6** — Connect text input → WebSocket → LLM → subtitle rendering
+- [x] **S2.CHECKPOINT** — Verify: Open browser, type message, see streaming JP + EN sentences with emotion tags
 
 ### Session 3: Voice Input (STT)
 - [ ] **S3.1** — Install faster-whisper + ctranslate2 (`uv add faster-whisper ctranslate2`)
@@ -444,10 +428,6 @@ curl http://localhost:8000/health
 websocat ws://localhost:8000/ws
 # Send: {"type":"text","text":"Hello!"}
 # Expected: streaming {"type":"sentence","emotion":"...","japanese":"...","english":"..."} messages
-
-# 5. Verify Langfuse tracing
-# Open Langfuse dashboard (e.g. http://localhost:3000)
-# Expected: see a trace for the LLM call with input prompt, output tokens, and latency
 ```
 
 If all pass → update tracker and move to Session 2.
