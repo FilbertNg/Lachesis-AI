@@ -5,6 +5,14 @@ import { TextInput } from "./components/TextInput";
 import { SubtitleOverlay } from "./components/SubtitleOverlay";
 import { AudioPlayer } from "./components/AudioPlayer";
 import { Live2DCanvas } from "./components/Live2DCanvas";
+import { CharacterSelector } from "./components/CharacterSelector";
+
+/** Supported voice input languages with BCP-47 codes. */
+const VOICE_LANGUAGES = [
+  { code: "en-US", label: "EN", title: "English" },
+  { code: "ja-JP", label: "JP", title: "日本語" },
+  { code: "id-ID", label: "ID", title: "Bahasa Indonesia" },
+] as const;
 
 export default function App() {
   const {
@@ -14,6 +22,9 @@ export default function App() {
     sendText,
     currentEmotion,
     audioChunk,
+    activeCharacter,
+    characters,
+    switchCharacter,
   } = useWebSocket();
 
   // Amplitude for lip sync (used by Live2D)
@@ -21,6 +32,9 @@ export default function App() {
 
   // Agent mode toggle (enables tool calling for Spotify/Google Search)
   const [useAgent, setUseAgent] = useState(false);
+
+  // Voice input language (default: English)
+  const [voiceLang, setVoiceLang] = useState("en-US");
 
   // Real-time speech recognition → text input
   const {
@@ -35,9 +49,9 @@ export default function App() {
     if (isListening) {
       stopListening();
     } else {
-      startListening();
+      startListening(voiceLang);
     }
-  }, [isListening, startListening, stopListening]);
+  }, [isListening, startListening, stopListening, voiceLang]);
 
   // Clear transcript when user sends the message
   const handleSend = useCallback(
@@ -47,10 +61,16 @@ export default function App() {
     [sendText, useAgent],
   );
 
+  // Character's Live2D model URL (or default)
+  const modelUrl = activeCharacter?.model_url || "/live2d/hiyori/haru_greeter_t03.model3.json";
+  const charColor = activeCharacter?.color || "#7c3aed";
+
   return (
     <div className="app">
       <header className="app-header">
-        <h1>Lachesis AI</h1>
+        <h1 style={{ background: `linear-gradient(135deg, ${charColor}, var(--accent))`, WebkitBackgroundClip: "text", backgroundClip: "text", WebkitTextFillColor: "transparent" }}>
+          Lachesis AI
+        </h1>
         <div className="status-bar">
           <span className={`status-dot ${isConnected ? "connected" : "disconnected"}`} />
           <span>{isConnected ? "Connected" : "Disconnected"}</span>
@@ -58,6 +78,12 @@ export default function App() {
           {currentEmotion && currentEmotion !== "neutral" && (
             <span className="emotion-badge">Emotion: {currentEmotion}</span>
           )}
+          <CharacterSelector
+            characters={characters}
+            activeCharacter={activeCharacter}
+            onSelect={switchCharacter}
+            disabled={isStreaming}
+          />
           <button
             className={`agent-toggle ${useAgent ? "active" : ""}`}
             onClick={() => setUseAgent(!useAgent)}
@@ -75,7 +101,7 @@ export default function App() {
         {/* Live2D avatar area */}
         <div className="avatar-area">
           <Live2DCanvas
-            modelUrl="/live2d/hiyori/haru_greeter_t03.model3.json"
+            modelUrl={modelUrl}
             emotion={currentEmotion}
             amplitude={amplitude}
           />
@@ -84,8 +110,21 @@ export default function App() {
         {/* Subtitle overlay */}
         <SubtitleOverlay sentences={sentences} isStreaming={isStreaming} />
 
-        {/* Mic button — toggles speech recognition into text input */}
+        {/* Mic button + language selector */}
         <div className="mic-area">
+          <div className="lang-selector">
+            {VOICE_LANGUAGES.map((lang) => (
+              <button
+                key={lang.code}
+                className={`lang-btn ${voiceLang === lang.code ? "active" : ""}`}
+                onClick={() => setVoiceLang(lang.code)}
+                title={lang.title}
+                disabled={isListening}
+              >
+                {lang.label}
+              </button>
+            ))}
+          </div>
           <button
             className={`mic-button ${isListening ? "recording" : ""}`}
             onClick={handleMicToggle}
@@ -101,6 +140,7 @@ export default function App() {
           onSend={handleSend}
           disabled={!isConnected}
           externalValue={transcript}
+          isListening={isListening}
         />
       </main>
     </div>

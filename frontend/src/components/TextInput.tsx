@@ -1,21 +1,33 @@
-import { useState, useCallback, useEffect, type KeyboardEvent } from "react";
+import { useState, useCallback, useEffect, useRef, type KeyboardEvent } from "react";
 
 interface TextInputProps {
   onSend: (text: string) => void;
   disabled?: boolean;
   /** External value to inject (e.g. live speech transcript). */
   externalValue?: string;
+  /** Whether the mic is actively listening (controls append vs overwrite). */
+  isListening?: boolean;
 }
 
-export function TextInput({ onSend, disabled, externalValue }: TextInputProps) {
+export function TextInput({ onSend, disabled, externalValue, isListening }: TextInputProps) {
   const [text, setText] = useState("");
+  // Remember what was in the box before the mic started listening,
+  // so we APPEND the transcript instead of overwriting user-typed text.
+  const baseRef = useRef("");
 
-  // Sync external value (speech transcript) into the input
+  // When mic starts listening, snapshot the current text as the base
   useEffect(() => {
-    if (externalValue !== undefined) {
-      setText(externalValue);
+    if (isListening) {
+      baseRef.current = text;
     }
-  }, [externalValue]);
+  }, [isListening]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Append live transcript to the saved base text
+  useEffect(() => {
+    if (externalValue !== undefined && isListening) {
+      setText(baseRef.current + externalValue);
+    }
+  }, [externalValue, isListening]);
 
   const handleSend = useCallback(() => {
     if (!text.trim()) return;

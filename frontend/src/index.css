@@ -119,6 +119,117 @@ body {
   border-color: var(--accent);
 }
 
+/* ── Character Selector ──────────────────────────────────────────────── */
+
+.character-selector {
+  position: relative;
+}
+
+.character-btn {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  white-space: nowrap;
+}
+
+.character-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.character-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.character-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+}
+
+.character-dropdown {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  min-width: 240px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.4);
+  z-index: 100;
+  overflow: hidden;
+  animation: fadeIn 0.15s ease;
+}
+
+.character-dropdown-header {
+  padding: 10px 14px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--text-muted);
+  border-bottom: 1px solid var(--border);
+}
+
+.character-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  background: transparent;
+  border: none;
+  color: var(--text);
+  cursor: pointer;
+  transition: background 0.15s;
+  text-align: left;
+}
+
+.character-option:hover {
+  background: var(--surface-hover);
+}
+
+.character-option.active {
+  background: rgba(124, 58, 237, 0.1);
+}
+
+.character-option-emoji {
+  font-size: 1.5rem;
+  width: 32px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.character-option-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.character-option-name {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.character-option-tagline {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+}
+
+.character-option-check {
+  color: var(--accent);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
 @keyframes pulse {
   0%,
   100% {
@@ -269,6 +380,41 @@ body {
 .mic-area {
   display: flex;
   justify-content: center;
+  align-items: center;
+  gap: 10px;
+}
+
+.lang-selector {
+  display: flex;
+  gap: 4px;
+}
+
+.lang-btn {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.lang-btn:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.lang-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+
+.lang-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .mic-button {

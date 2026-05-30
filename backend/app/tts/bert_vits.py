@@ -8,13 +8,11 @@ API docs: http://localhost:5000/docs (when server is running)
 
 from __future__ import annotations
 
-import io
 import logging
 import os
 from typing import TYPE_CHECKING
 
 import httpx
-import wave
 
 if TYPE_CHECKING:
     pass
@@ -34,7 +32,7 @@ EMOTION_STYLE_MAP: dict[str, str] = {
     "sad": "Sad",
     "thinking": "Neutral",
     "angry": "Angry",
-    "surprise": "Surprised",
+    "surprise": "Surprise",
     "shy": "Sad",
     "neutral": "Neutral",
 }
@@ -54,6 +52,7 @@ class TTSEngine:
         self.api_url = (api_url or SBV2_API_URL).rstrip("/")
         self.model = model or DEFAULT_MODEL
         self._client: httpx.AsyncClient | None = None
+        self._available_styles: list[str] | None = None
 
     async def _get_client(self) -> httpx.AsyncClient:
         """Get or create the HTTP client."""
@@ -61,11 +60,96 @@ class TTSEngine:
             self._client = httpx.AsyncClient(timeout=TTS_TIMEOUT)
         return self._client
 
+    async def _fetch_available_styles(self) -> list[str]:
+        """Fetch available styles for the configured model from the TTS API.
+
+        Queries ``/models/info`` which returns a dict keyed by model ID.
+        Each value has a ``style2id`` dict whose keys are the style names.
+
+        Returns list of style names, or empty list on error.
+        Caches result after first successful call.
+        """
+        if self._available_styles is not None:
+            return self._available_styles
+
+        try:
+            client = await self._get_client()
+            resp = await client.get(f"{self.api_url}/models/info")
+            resp.raise_for_status()
+
+            models_info = resp.json()
+            # /models/info returns {"0": {...}, "1": {...}, ...}
+            # Each model has "style2id": {"Neutral": 0, "Happy": 1, ...}
+            if isinstance(models_info, dict):
+                # Find our model by name, or fall back to model_id=0
+                target_model: dict | None = None
+                for _mid, minfo in models_info.items():
+                    if not isinstance(minfo, dict):
+                        continue
+                    # Match by directory name in model_path
+                    model_path = minfo.get("model_path", "")
+                    if self.model in model_path:
+                        target_model = minfo
+                        break
+
+                # Fallback: use model_id 0
+                if target_model is None and "0" in models_info:
+                    target_model = models_info["0"]
+
+                if target_model and isinstance(target_model, dict):
+                    style2id = target_model.get("style2id", {})
+                    self._available_styles = list(style2id.keys())
+                    logger.info(
+                        "TTS model '%s' available styles: %s",
+                        self.model, self._available_styles,
+                    )
+                    return self._available_styles
+
+            logger.warning("Unexpected /models/info response format")
+        except Exception as e:
+            logger.warning("Failed to fetch TTS model styles from /models/info: %s", e)
+
+        self._available_styles = []
+        return self._available_styles
+
+    def _resolve_style(
+        self, emotion: str, style: str | None = None, available: list[str] | None = None,
+    ) -> str:
+        """Resolve emotion to a valid style name.
+
+        Falls back to DEFAULT_STYLE if the mapped style isn't available.
+        If DEFAULT_STYLE also isn't available, uses the first available style.
+        """
+        target = style or EMOTION_STYLE_MAP.get(emotion, DEFAULT_STYLE)
+
+        if not available:
+            return target
+
+        if target in available:
+            return target
+
+        # Fallback chain: DEFAULT_STYLE → first available
+        if DEFAULT_STYLE in available:
+            logger.warning(
+                "TTS style '%s' not available for model '%s', falling back to '%s'. "
+                "Available: %s",
+                target, self.model, DEFAULT_STYLE, available,
+            )
+            return DEFAULT_STYLE
+
+        fallback = available[0] if available else "Neutral"
+        logger.warning(
+            "TTS style '%s' and default '%s' not available for model '%s', "
+            "falling back to '%s'. Available: %s",
+            target, DEFAULT_STYLE, self.model, fallback, available,
+        )
+        return fallback
+
     async def health_check(self) -> bool:
         """Check if the TTS API server is healthy."""
         try:
             client = await self._get_client()
-            resp = await client.get(f"{self.api_url}/models")
+            resp = await client.get(f"{self.api_url}/status")
             return resp.status_code == 200
         except Exception:
             return False
@@ -93,39 +177,54 @@ class TTSEngine:
         Raises:
             httpx.HTTPError: If the API request fails.
         """
-        style_name = style or EMOTION_STYLE_MAP.get(emotion, DEFAULT_STYLE)
+        # Resolve style early using cached available styles
+        available = await self._fetch_available_styles()
+        style_name = self._resolve_style(emotion, style, available)
 
         client = await self._get_client()
         params = {
             "text": text,
-            "model_id": 0,  # Use first loaded model
+            "model_name": self.model,  # Use model_name, NOT model_id=0
             "style": style_name,
             "sdp_ratio": sdp_ratio,
             "length": length,
             "language": "JP",
         }
 
-        logger.debug(
-            "TTS synthesis: text='%s', emotion=%s, style=%s",
-            text[:50],
-            emotion,
-            style_name,
+        logger.info(
+            "TTS synthesis: model=%s, style=%s, text='%s'",
+            self.model, style_name, text[:80],
         )
 
         resp = await client.get(
             f"{self.api_url}/voice",
             params=params,
         )
+
+        # If still 422, retry with Neutral and log the error body
+        if resp.status_code == 422:
+            error_body = resp.text[:300]
+            logger.warning(
+                "TTS 422 error body: %s", error_body,
+            )
+            # Force Neutral style and retry
+            params["style"] = "Neutral"
+            logger.info("TTS retrying with style=Neutral")
+            resp = await client.get(
+                f"{self.api_url}/voice",
+                params=params,
+            )
+
         resp.raise_for_status()
 
         audio_bytes = resp.content
-        logger.debug("TTS audio: %d bytes", len(audio_bytes))
+        logger.info("TTS audio received: %d bytes for '%s'", len(audio_bytes), text[:50])
         return audio_bytes
 
     async def synthesize_with_context(
         self,
         text: str,
-        context: str,
+        context: str,  # noqa: ARG002 — reserved for future prosody tuning
         emotion: str = "neutral",
     ) -> bytes:
         """Synthesize text with growing context for better prosody.

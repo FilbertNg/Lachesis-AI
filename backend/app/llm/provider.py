@@ -147,10 +147,14 @@ async def stream_with_fallback(
         for attempt in range(max_retries):
             try:
                 llm = factory()
+                logger.info("Streaming from %s (attempt %d/%d)", name, attempt + 1, max_retries)
+                chunk_count = 0
                 async for chunk in llm.astream(
                     messages, config={"callbacks": get_callbacks()},
                 ):
+                    chunk_count += 1
                     yield chunk
+                logger.info("Stream from %s complete: %d chunks", name, chunk_count)
                 return  # Success — entire stream consumed
             except Exception as e:
                 error_str = str(e)

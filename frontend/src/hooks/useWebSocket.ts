@@ -1,5 +1,5 @@
 import { useRef, useEffect, useCallback, useState } from "react";
-import type { SentenceMessage, ServerMessage } from "../types";
+import type { CharacterInfo, SentenceMessage, ServerMessage } from "../types";
 
 const WS_URL = "ws://localhost:8000/ws";
 
@@ -20,6 +20,14 @@ export interface UseWebSocketReturn {
   lastTranscription: string | null;
   /** Latest audio chunk (base64 WAV) for AudioPlayer. */
   audioChunk: string | null;
+  /** Currently active character info. */
+  activeCharacter: CharacterInfo | null;
+  /** All available characters. */
+  characters: CharacterInfo[];
+  /** Switch to a different character. */
+  switchCharacter: (characterId: string) => void;
+  /** Clear conversation history. */
+  clearHistory: () => void;
 }
 
 export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
@@ -30,6 +38,8 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
   const [currentEmotion, setCurrentEmotion] = useState("neutral");
   const [lastTranscription, setLastTranscription] = useState<string | null>(null);
   const [audioChunk, setAudioChunk] = useState<string | null>(null);
+  const [activeCharacter, setActiveCharacter] = useState<CharacterInfo | null>(null);
+  const [characters, setCharacters] = useState<CharacterInfo[]>([]);
 
   useEffect(() => {
     const ws = new WebSocket(url);
@@ -37,6 +47,8 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
     ws.onopen = () => {
       setIsConnected(true);
       console.log("[WS] Connected to", url);
+      // Request character list on connect
+      ws.send(JSON.stringify({ type: "get_characters" }));
     };
 
     ws.onclose = () => {
@@ -67,7 +79,6 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
           break;
 
         case "audio":
-          // Pass audio chunk to AudioPlayer component
           setAudioChunk(data.data);
           break;
 
@@ -78,6 +89,26 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
         case "error":
           console.error("[WS] Server error:", data.message);
           setIsStreaming(false);
+          break;
+
+        case "characters_list":
+          setCharacters(data.characters);
+          // Set active character from server state
+          const active = data.characters.find((c) => c.id === data.active);
+          if (active) setActiveCharacter(active);
+          break;
+
+        case "character_changed":
+          setActiveCharacter(data.character);
+          // Clear subtitle overlay on character switch
+          setSentences([]);
+          setCurrentEmotion("neutral");
+          setAudioChunk(null);
+          console.log("[WS] Character changed to:", data.character.name);
+          break;
+
+        case "history_cleared":
+          console.log("[WS] History cleared");
           break;
       }
     };
@@ -104,6 +135,14 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
     wsRef.current?.send(JSON.stringify(data));
   }, []);
 
+  const switchCharacter = useCallback((characterId: string) => {
+    wsRef.current?.send(JSON.stringify({ type: "switch_character", character_id: characterId }));
+  }, []);
+
+  const clearHistory = useCallback(() => {
+    wsRef.current?.send(JSON.stringify({ type: "clear_history" }));
+  }, []);
+
   return {
     sentences,
     isConnected,
@@ -113,5 +152,9 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
     currentEmotion,
     lastTranscription,
     audioChunk,
+    activeCharacter,
+    characters,
+    switchCharacter,
+    clearHistory,
   };
 }

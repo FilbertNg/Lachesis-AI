@@ -1,4 +1,9 @@
-"""WebSocket handler for text and audio chat with TTS and agent tool support."""
+"""WebSocket handler for text and audio chat with TTS and agent tool support.
+
+Each WebSocket connection maintains per-session state:
+- Active character (switchable mid-session)
+- Conversation history (recent messages for memory)
+"""
 
 from __future__ import annotations
 
@@ -8,8 +13,10 @@ from typing import TYPE_CHECKING
 
 from fastapi import WebSocket
 
+from app.characters import get_character, CHARACTERS
+from app.characters import CharacterProfile
 from app.llm.parser import parse_stream
-from app.llm.prompt import SYSTEM_PROMPT
+from app.llm.prompt import build_system_prompt
 from app.llm.provider import stream_with_fallback
 
 if TYPE_CHECKING:
@@ -20,6 +27,38 @@ logger = logging.getLogger(__name__)
 
 # Buffer to accumulate partial streaming text until we get complete lines
 _STREAM_BUFFER_SEPARATOR = "\n"
+
+# Max conversation history messages to keep per session
+MAX_HISTORY = 20
+
+
+class SessionState:
+    """Per-WebSocket-connection session state."""
+
+    def __init__(self) -> None:
+        self.character: CharacterProfile = get_character()
+        self.history: list[dict] = []  # [{role, content}, ...]
+
+    def add_message(self, role: str, content: str) -> None:
+        """Add a message to conversation history, trimming old messages."""
+        self.history.append({"role": role, "content": content})
+        if len(self.history) > MAX_HISTORY:
+            self.history = self.history[-MAX_HISTORY:]
+
+    def get_messages(self) -> list[dict]:
+        """Get conversation history as message list for the LLM."""
+        return list(self.history)
+
+    def switch_character(self, character_id: str) -> CharacterProfile | None:
+        """Switch to a different character. Returns new character or None if invalid."""
+        if character_id not in CHARACTERS:
+            return None
+        self.character = CHARACTERS[character_id]
+        # Keep history — the character change is reflected in the system prompt
+        logger.info(
+            "Switched to character: %s (%s)", self.character.name, self.character.id,
+        )
+        return self.character
 
 
 async def _dispatch_sentences(
@@ -32,6 +71,10 @@ async def _dispatch_sentences(
 
     sentences = parse_stream(line)
     for sentence in sentences:
+        logger.info(
+            "Parsed sentence: emotion=%s, jp='%s', en='%s'",
+            sentence.emotion, sentence.japanese[:60], sentence.english[:60],
+        )
         if router:
             await router.dispatch(sentence)
         else:
@@ -95,22 +138,23 @@ async def _stream_line_buffer(
 async def handle_text_chat(
     websocket: WebSocket,
     user_message: str,
+    session: SessionState,
     tts_engine: TTSEngine | None = None,
     use_agent: bool = False,
 ) -> None:
     """Handle a text chat message: send to LLM or agent, stream parsed sentences back.
 
-    If tts_engine is provided, also synthesizes audio for each sentence.
-    If use_agent is True, uses the LangGraph agent with tool calling.
-
-    Protocol (Server → Client):
-        {"type": "tool_call", "tool": "...", "args": {...}}  (agent mode only)
-        {"type": "emotion", "emotion": "..."}
-        {"type": "sentence", "emotion": "...", "japanese": "...", "english": "..."}
-        {"type": "audio", "data": "<base64>", "sequence": <int>}
-        {"type": "done"}
-        {"type": "error", "message": "..."}
+    Uses the session's character for the system prompt and the session's
+    conversation history for memory.
     """
+    character = session.character
+    system_prompt = build_system_prompt(character)
+
+    logger.info(
+        "Text chat: character=%s, message='%s', agent=%s",
+        character.name, user_message[:80], use_agent,
+    )
+
     # Set up sentence router if TTS is available
     router = None
     if tts_engine is not None:
@@ -119,31 +163,38 @@ async def handle_text_chat(
 
     try:
         if use_agent:
-            await _handle_agent_mode(websocket, user_message, router)
+            logger.info("Using agent mode (LangGraph)")
+            await _handle_agent_mode(websocket, user_message, session, router)
         else:
-            await _handle_plain_llm_mode(websocket, user_message, router)
+            logger.info("Using plain LLM mode")
+            await _handle_plain_llm_mode(websocket, user_message, session, system_prompt, router)
 
         # Wait for all TTS tasks to complete
         if router:
             await router.flush()
 
         await websocket.send_json({"type": "done"})
+        logger.info("Chat response complete (done sent)")
 
     except Exception as e:
         logger.error("Error in text chat handler: %s", e, exc_info=True)
         await websocket.send_json({"type": "error", "message": str(e)})
 
+    # Store in conversation history AFTER successful response
+    session.add_message("user", user_message)
+
 
 async def _handle_plain_llm_mode(
     websocket: WebSocket,
     user_message: str,
+    session: SessionState,
+    system_prompt: str,
     router: object | None,
 ) -> None:
-    """Standard LLM streaming without agent tools."""
-    messages = [
-        {"role": "system", "content": SYSTEM_PROMPT},
-        {"role": "user", "content": user_message},
-    ]
+    """Standard LLM streaming with conversation memory."""
+    messages = [{"role": "system", "content": system_prompt}]
+    messages.extend(session.get_messages())
+    # User message already added by handle_text_chat after success
 
     async def _content_iter():
         async for chunk in stream_with_fallback(messages):
@@ -154,14 +205,23 @@ async def _handle_plain_llm_mode(
 
 async def _handle_agent_mode(
     websocket: WebSocket,
-    user_message: str,
+    user_message: str,  # noqa: ARG001 — used in _agent_content_iter closure
+    session: SessionState,
     router: object | None,
 ) -> None:
-    """Agent mode with LangGraph tool calling."""
+    """Agent mode with LangGraph tool calling and conversation memory."""
     from app.agent.graph import stream_agent_response
+    from langchain_core.messages import HumanMessage
+
+    # Convert history to LangChain message objects
+    history_messages = []
+    for msg in session.get_messages():
+        if msg["role"] == "user":
+            history_messages.append(HumanMessage(content=msg["content"]))
+        # Note: assistant messages would need AIMessage, skip for simplicity
 
     async def _agent_content_iter():
-        async for text in stream_agent_response(user_message):
+        async for text in stream_agent_response(user_message, conversation_history=history_messages):
             yield text
 
     await _stream_line_buffer(_agent_content_iter(), websocket, router)
@@ -170,28 +230,23 @@ async def _handle_agent_mode(
 async def handle_audio_chat(
     websocket: WebSocket,
     audio_data_b64: str,
+    session: SessionState,
     stt_engine: WhisperEngine,
     tts_engine: TTSEngine | None = None,
     use_agent: bool = False,
 ) -> None:
-    """Handle an audio chat message: decode → STT → LLM/agent → stream sentences.
-
-    The audio is expected as base64-encoded WAV bytes from the browser.
-
-    Protocol (Server → Client):
-        {"type": "transcription", "text": "..."}
-        Then same as handle_text_chat (sentences + audio + done).
-    """
+    """Handle an audio chat message: decode → STT → LLM/agent → stream sentences."""
     try:
         # Decode base64 audio
         audio_bytes = base64.b64decode(audio_data_b64)
-        logger.debug("Received audio: %d bytes", len(audio_bytes))
+        logger.info("Audio chat request: %d bytes received", len(audio_bytes))
 
         # Transcribe
         text = stt_engine.transcribe_bytes(audio_bytes)
-        logger.info("STT transcription: '%s'", text)
+        logger.info("STT transcription result: '%s'", text)
 
         if not text.strip():
+            logger.warning("STT returned empty text — no speech detected")
             await websocket.send_json({
                 "type": "error",
                 "message": "Could not transcribe audio — no speech detected.",
@@ -202,7 +257,7 @@ async def handle_audio_chat(
         await websocket.send_json({"type": "transcription", "text": text})
 
         # Feed transcription to LLM/agent pipeline (with TTS)
-        await handle_text_chat(websocket, text, tts_engine=tts_engine, use_agent=use_agent)
+        await handle_text_chat(websocket, text, session, tts_engine=tts_engine, use_agent=use_agent)
 
     except Exception as e:
         logger.error("Error in audio chat handler: %s", e, exc_info=True)

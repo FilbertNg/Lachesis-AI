@@ -41,6 +41,11 @@ class SentenceRouter:
 
         Sends subtitle immediately, then synthesizes TTS in background.
         """
+        logger.info(
+            "Dispatching sentence #%d: emotion=%s, text='%s'",
+            self._audio_sequence, sentence.emotion, sentence.japanese[:60],
+        )
+
         # 1. Send emotion tag immediately
         await self.ws.send_json({
             "type": "emotion",
@@ -86,10 +91,16 @@ class SentenceRouter:
                 "sequence": sequence,
             })
 
-            logger.debug("Sent audio chunk: %d bytes for '%s'", len(audio_bytes), text[:30])
+            logger.info(
+                "Sent audio chunk #%d: %d bytes for '%s'",
+                sequence, len(audio_bytes), text[:40],
+            )
 
         except Exception as e:
-            logger.error("TTS synthesis failed for '%s': %s", text[:30], e, exc_info=True)
+            logger.error(
+                "TTS synthesis FAILED for sentence #%d '%s': %s",
+                sequence, text[:40], e, exc_info=True,
+            )
             # Don't send error to client — subtitles already shown
             # Client can still read the text even if audio fails
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
@@ -10,13 +11,24 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.websocket import handle_audio_chat, handle_text_chat
+from app.websocket import SessionState, handle_audio_chat, handle_text_chat
+from app.characters import CHARACTERS
 
 if TYPE_CHECKING:
     from app.stt.whisper_engine import WhisperEngine
     from app.tts.bert_vits import TTSEngine
 
 load_dotenv()
+
+# ── Logging configuration ─────────────────────────────────────────────────
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s │ %(levelname)-7s │ %(name)-30s │ %(message)s",
+    datefmt="%H:%M:%S",
+    stream=sys.stdout,
+)
+for _noisy in ("httpx", "httpcore", "urllib3", "multipart", "faster_whisper"):
+    logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 logger = logging.getLogger(__name__)
 
@@ -53,11 +65,10 @@ def get_tts_engine() -> TTSEngine:
 async def lifespan(app: FastAPI):
     """Application lifespan — startup and shutdown hooks."""
     logger.info(
-        "Lachesis AI starting up — "
-        "STT/TTS engines will load on first request"
+        "Lachesis AI starting up — %d characters loaded, STT/TTS lazy-load",
+        len(CHARACTERS),
     )
     yield
-    # Shutdown: close TTS HTTP client
     global _stt_engine, _tts_engine
     if _tts_engine is not None:
         await _tts_engine.close()
@@ -65,9 +76,8 @@ async def lifespan(app: FastAPI):
     _tts_engine = None
 
 
-app = FastAPI(title="Lachesis AI", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="Lachesis AI", version="0.2.0", lifespan=lifespan)
 
-# Allow all origins for development (restrict in production)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -82,30 +92,74 @@ async def health() -> dict[str, str]:
     return {"status": "ok"}
 
 
+@app.get("/characters")
+async def list_characters() -> list[dict]:
+    """List all available character profiles."""
+    return [char.to_api_dict() for char in CHARACTERS.values()]
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket) -> None:
-    """WebSocket endpoint for real-time text/audio chat with TTS."""
+    """WebSocket endpoint for real-time text/audio chat with TTS and character switching."""
     await websocket.accept()
+
+    # Per-session state: character + conversation memory
+    session = SessionState()
+
+    logger.info("WebSocket client connected (default character: %s)", session.character.name)
     try:
         while True:
             data = await websocket.receive_json()
             msg_type = data.get("type")
 
             if msg_type == "text":
+                logger.info("Text message [%s]: '%s'", session.character.id, str(data.get("text", ""))[:80])
                 tts = get_tts_engine()
                 use_agent = data.get("agent", False)
-                await handle_text_chat(websocket, data["text"], tts_engine=tts, use_agent=use_agent)
+                await handle_text_chat(websocket, data["text"], session, tts_engine=tts, use_agent=use_agent)
 
             elif msg_type == "audio":
+                audio_size = len(data.get("data", ""))
+                logger.info("Audio message [%s]: %d chars base64", session.character.id, audio_size)
                 stt = get_stt_engine()
                 tts = get_tts_engine()
                 use_agent = data.get("agent", False)
-                await handle_audio_chat(websocket, data["data"], stt, tts_engine=tts, use_agent=use_agent)
+                await handle_audio_chat(websocket, data["data"], session, stt, tts_engine=tts, use_agent=use_agent)
+
+            elif msg_type == "switch_character":
+                character_id = data.get("character_id", "")
+                new_char = session.switch_character(character_id)
+                if new_char:
+                    await websocket.send_json({
+                        "type": "character_changed",
+                        "character": new_char.to_api_dict(),
+                    })
+                    logger.info("Character switched to: %s", new_char.name)
+                else:
+                    await websocket.send_json({
+                        "type": "error",
+                        "message": f"Unknown character: {character_id}",
+                    })
+
+            elif msg_type == "get_characters":
+                await websocket.send_json({
+                    "type": "characters_list",
+                    "characters": [c.to_api_dict() for c in CHARACTERS.values()],
+                    "active": session.character.id,
+                })
+
+            elif msg_type == "clear_history":
+                session.history.clear()
+                logger.info("Conversation history cleared")
+                await websocket.send_json({"type": "history_cleared"})
 
             else:
+                logger.warning("Unknown message type: %s", msg_type)
                 await websocket.send_json({
                     "type": "error",
                     "message": f"Unknown message type: {msg_type}",
                 })
     except WebSocketDisconnect:
-        pass
+        logger.info("WebSocket client disconnected [%s]", session.character.id)
+    except Exception as e:
+        logger.error("WebSocket error: %s", e, exc_info=True)

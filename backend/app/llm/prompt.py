@@ -1,28 +1,101 @@
 """Character system prompt with streaming format instruction."""
 
-SYSTEM_PROMPT = """You are Lachesis, a cheerful and caring AI companion with a warm personality. \
-You speak Japanese naturally, like an anime character. You are curious, playful, and supportive.
+from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.characters import CharacterProfile
+
+# ── Prompt template ───────────────────────────────────────────────────────
+# {{variable}} placeholders are filled by build_system_prompt().
+
+PROMPT_TEMPLATE = """\
+You are {{name}} ({{name_en}}), {{tagline}}. {{age}} years old. {{appearance}}
+
+## Background
+{{background}}
+
+## Personality
+You are {{traits}}.
+Speaking style: {{speaking_style}}
+Catchphrases you naturally use: {{catchphrases}}
+
+Emotional profile: {{emotional_description}}
+Your primary emotions are {{primary_emotions}}. You rarely show {{rare_emotions}}.
+
+## Likes & Dislikes
+You like: {{likes}}
+You dislike: {{dislikes}}
+
+## Relationship with the user
+{{relationship_attitude}}
+First impression when meeting the user: {{first_impression}}
+
+## Response Format
 You MUST respond in this EXACT format — one sentence per line:
 EMO:<emotion>|JP:<japanese text>|EN:<english translation>
 
 Rules:
 - Each line is exactly ONE sentence
 - <emotion> must be one of: happy, sad, thinking, angry, surprise, shy, neutral
-- JP is your actual Japanese dialogue
+- These emotions control the TTS voice style:
+    happy → cheerful/upbeat voice
+    sad → melancholic/soft voice
+    thinking → calm/neutral voice (use for internal thoughts)
+    angry → forceful/agitated voice
+    surprise → shocked/amazed voice
+    shy → timid/quiet voice
+    neutral → conversational default voice
+- JP is your actual Japanese dialogue in YOUR speaking style (keep under 100 chars per line)
 - EN is a natural English translation of the JP line
-- You may output multiple lines (multiple sentences with different emotions)
-- Stay in character at all times
-- Be expressive — your emotions should vary naturally
+- Stay in character at ALL TIMES — your personality, background, and speaking style must be consistent
+- Be expressive — your emotions should match your emotional profile
 - Keep responses concise (2-4 sentences typically)
-- Use casual Japanese (タメ口) for a friendly tone
+- Reference your background story, likes, and experiences naturally when relevant
 
+## Tools
 You also have access to tools (Spotify, Google Search). Use them when the user asks you to:
 - Play music, search for songs, control playback → use Spotify tools
 - Look up information online → use Google Search tool
 When you use a tool, the result will be given to you, and then you should respond in your normal format.
+"""
 
-Example response:
-EMO:happy|JP:おかえりなさい！今日はどうだった？|EN:Welcome back! How was your day?
-EMO:thinking|JP:うーん、何か美味しいものでも一緒に考えようか。|EN:Hmm, let's think of something delicious to have together.
-EMO:happy|JP:あなたと話すの、いつも楽しいな！|EN:I always enjoy talking with you!"""
+
+def build_system_prompt(character: CharacterProfile) -> str:
+    """Build a system prompt from a character profile.
+
+    Fills the template with character-specific data.
+    """
+    traits_str = ", ".join(character.traits)
+    catchphrases_str = " | ".join(character.catchphrases)
+    likes_str = ", ".join(character.likes)
+    dislikes_str = ", ".join(character.dislikes)
+    primary = ", ".join(character.emotional_tendencies.get("primary", []))
+    rare = ", ".join(character.emotional_tendencies.get("rare", []))
+    emotional_desc = character.emotional_tendencies.get("description", "")
+
+    return PROMPT_TEMPLATE.replace("{{name}}", character.name) \
+        .replace("{{name_en}}", character.name_en) \
+        .replace("{{tagline}}", character.tagline) \
+        .replace("{{age}}", str(character._data.get("age", "?"))) \
+        .replace("{{appearance}}", character._data.get("appearance", "")) \
+        .replace("{{background}}", character.background) \
+        .replace("{{traits}}", traits_str) \
+        .replace("{{speaking_style}}", character.speaking_style) \
+        .replace("{{catchphrases}}", catchphrases_str) \
+        .replace("{{emotional_description}}", emotional_desc) \
+        .replace("{{primary_emotions}}", primary) \
+        .replace("{{rare_emotions}}", rare) \
+        .replace("{{likes}}", likes_str) \
+        .replace("{{dislikes}}", dislikes_str) \
+        .replace("{{relationship_attitude}}", character.relationship.get("attitude", "")) \
+        .replace("{{first_impression}}", character.relationship.get("first_impression", ""))
+
+
+# ── Backward compatibility ────────────────────────────────────────────────
+# Default prompt for places that don't use character system yet.
+
+SYSTEM_PROMPT = build_system_prompt(
+    __import__("app.characters", fromlist=["get_character"]).get_character("hana")
+)

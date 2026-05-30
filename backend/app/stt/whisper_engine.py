@@ -136,7 +136,7 @@ class WhisperEngine:
         )
 
         text = " ".join(seg.text.strip() for seg in segments)
-        logger.debug(
+        logger.info(
             "Transcribed: language=%s, duration=%.1fs, text='%s'",
             info.language,
             info.duration,
