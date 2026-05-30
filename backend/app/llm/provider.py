@@ -6,8 +6,11 @@ All cloud providers use the OpenAI-compatible SDK (langchain-openai).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
+from collections.abc import AsyncIterator
+from typing import Any
 
 from langchain_openai import ChatOpenAI
 
@@ -110,3 +113,69 @@ def get_llm_with_fallback() -> ChatOpenAI:
 
     logger.warning("All cloud providers failed, falling back to Ollama")
     return get_ollama_llm()
+
+
+# ── Streaming with fallback ─────────────────────────────────────────────────
+
+
+class RateLimitError(Exception):
+    """Raised when a provider returns a rate limit response."""
+    pass
+
+
+async def stream_with_fallback(
+    messages: list[dict[str, Any]],
+    max_retries: int = 3,
+) -> AsyncIterator[Any]:
+    """Stream LLM response with automatic provider fallback on errors.
+
+    Tries providers in order.  If one fails with a rate limit (429) or
+    service-unavailable (503) / connection error, moves to the next provider
+    and retries the full stream.  Falls back to local Ollama if all cloud
+    providers are exhausted.
+    """
+    errors: list[str] = []
+
+    for env_var, name, factory in PROVIDER_CHAIN:
+        if not os.getenv(env_var):
+            continue
+
+        for attempt in range(max_retries):
+            try:
+                llm = factory()
+                async for chunk in llm.astream(messages):
+                    yield chunk
+                return  # Success — entire stream consumed
+            except Exception as e:
+                error_str = str(e)
+                # Rate-limit: retry with exponential backoff, then move on
+                if "429" in error_str or "rate" in error_str.lower():
+                    logger.warning(
+                        "Rate limited by %s (attempt %d/%d)",
+                        name, attempt + 1, max_retries,
+                    )
+                    if attempt < max_retries - 1:
+                        await asyncio.sleep(2 ** attempt)
+                        continue
+                    else:
+                        break  # Exhausted retries — try next provider
+                # Service unavailable / connection error: skip to next provider
+                elif "503" in error_str or "connection" in error_str.lower():
+                    logger.warning("Provider %s unavailable, trying next", name)
+                    break  # Move to next provider immediately
+                else:
+                    raise  # Unexpected error — propagate
+
+        errors.append(f"{name}: all retries exhausted")
+
+    # Last resort: local Ollama
+    logger.warning("All cloud providers failed, trying Ollama")
+    try:
+        llm = get_ollama_llm()
+        async for chunk in llm.astream(messages):
+            yield chunk
+    except Exception as e:
+        logger.error("Ollama also failed: %s", e)
+        raise RuntimeError(
+            f"All LLM providers failed: {'; '.join(errors)}; Ollama: {e}"
+        ) from e

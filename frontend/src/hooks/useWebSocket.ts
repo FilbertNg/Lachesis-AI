@@ -11,7 +11,7 @@ export interface UseWebSocketReturn {
   /** Whether the AI is currently streaming a response. */
   isStreaming: boolean;
   /** Send a text message to the backend. */
-  sendText: (text: string) => void;
+  sendText: (text: string, useAgent?: boolean) => void;
   /** Send raw data (audio chunks, etc.) to the backend. */
   send: (data: object) => void;
   /** Current emotion from the latest message. */
@@ -90,14 +90,14 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
     };
   }, [url]);
 
-  const sendText = useCallback((text: string) => {
+  const sendText = useCallback((text: string, useAgent: boolean = false) => {
     if (!text.trim()) return;
     setSentences([]); // Clear previous response
     setCurrentEmotion("neutral");
     setLastTranscription(null);
     setAudioChunk(null);
     setIsStreaming(true);
-    wsRef.current?.send(JSON.stringify({ type: "text", text }));
+    wsRef.current?.send(JSON.stringify({ type: "text", text, agent: useAgent }));
   }, []);
 
   const send = useCallback((data: object) => {

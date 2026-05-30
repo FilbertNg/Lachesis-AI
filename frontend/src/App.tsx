@@ -4,6 +4,7 @@ import { useAudioCapture } from "./hooks/useAudioCapture";
 import { TextInput } from "./components/TextInput";
 import { SubtitleOverlay } from "./components/SubtitleOverlay";
 import { AudioPlayer } from "./components/AudioPlayer";
+import { Live2DCanvas } from "./components/Live2DCanvas";
 
 export default function App() {
   const {
@@ -19,6 +20,9 @@ export default function App() {
 
   // Amplitude for lip sync (used by Live2D in Session 5)
   const [amplitude, setAmplitude] = useState(0);
+
+  // Agent mode toggle (enables tool calling for Spotify/Google Search)
+  const [useAgent, setUseAgent] = useState(false);
 
   const handleAudioReady = useCallback(
     (base64Wav: string) => {
@@ -50,6 +54,13 @@ export default function App() {
           {currentEmotion && currentEmotion !== "neutral" && (
             <span className="emotion-badge">Emotion: {currentEmotion}</span>
           )}
+          <button
+            className={`agent-toggle ${useAgent ? "active" : ""}`}
+            onClick={() => setUseAgent(!useAgent)}
+            title={useAgent ? "Agent mode ON — tools enabled" : "Agent mode OFF — chat only"}
+          >
+            🛠 {useAgent ? "ON" : "OFF"}
+          </button>
         </div>
       </header>
 
@@ -57,15 +68,13 @@ export default function App() {
         {/* Audio player (invisible — handles TTS audio playback) */}
         <AudioPlayer audioChunk={audioChunk} onAmplitude={setAmplitude} />
 
-        {/* Live2D avatar area — placeholder for Session 5 */}
+        {/* Live2D avatar area */}
         <div className="avatar-area">
-          <div className="avatar-placeholder">
-            <span role="img" aria-label="avatar" style={{ opacity: 0.5 + amplitude * 0.5 }}>
-              👧
-            </span>
-            <p>Live2D Avatar</p>
-            <p className="hint">(Coming in Session 5)</p>
-          </div>
+          <Live2DCanvas
+            modelUrl="/live2d/hiyori/haru_greeter_t03.model3.json"
+            emotion={currentEmotion}
+            amplitude={amplitude}
+          />
         </div>
 
         {/* Transcription feedback */}
@@ -92,7 +101,7 @@ export default function App() {
         </div>
 
         {/* Text input */}
-        <TextInput onSend={sendText} disabled={!isConnected} />
+        <TextInput onSend={(text) => sendText(text, useAgent)} disabled={!isConnected} />
       </main>
     </div>
   );

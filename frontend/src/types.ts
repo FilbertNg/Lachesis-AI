@@ -5,6 +5,8 @@
 export interface TextMessage {
   type: "text";
   text: string;
+  /** Enable LangGraph agent with tool calling */
+  agent?: boolean;
 }
 
 export interface AudioMessage {

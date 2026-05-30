@@ -34,6 +34,7 @@ class SentenceRouter:
         self.ws = websocket
         self.context_buffer: list[str] = []  # Accumulated JP text
         self._synthesis_tasks: list[asyncio.Task] = []
+        self._audio_sequence: int = 0  # Monotonic counter for audio ordering
 
     async def dispatch(self, sentence: ParsedSentence) -> None:
         """Dispatch a single parsed sentence.
@@ -59,13 +60,15 @@ class SentenceRouter:
         context = "。".join(self.context_buffer)
 
         # 4. Synthesize audio in background task
+        seq = self._audio_sequence
+        self._audio_sequence += 1
         task = asyncio.create_task(
-            self._synthesize_and_send(sentence.japanese, sentence.emotion, context)
+            self._synthesize_and_send(sentence.japanese, sentence.emotion, context, seq)
         )
         self._synthesis_tasks.append(task)
 
     async def _synthesize_and_send(
-        self, text: str, emotion: str, context: str
+        self, text: str, emotion: str, context: str, sequence: int
     ) -> None:
         """Synthesize text and send audio chunk to client."""
         try:
@@ -75,11 +78,12 @@ class SentenceRouter:
                 emotion=emotion,
             )
 
-            # Encode as base64 and send
+            # Encode as base64 and send with sequence number for client ordering
             audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
             await self.ws.send_json({
                 "type": "audio",
                 "data": audio_b64,
+                "sequence": sequence,
             })
 
             logger.debug("Sent audio chunk: %d bytes for '%s'", len(audio_bytes), text[:30])
@@ -99,3 +103,4 @@ class SentenceRouter:
         """Reset context buffer for a new conversation turn."""
         self.context_buffer.clear()
         self._synthesis_tasks.clear()
+        self._audio_sequence = 0

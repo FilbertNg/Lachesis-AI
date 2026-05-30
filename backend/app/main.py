@@ -93,12 +93,14 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
 
             if msg_type == "text":
                 tts = get_tts_engine()
-                await handle_text_chat(websocket, data["text"], tts_engine=tts)
+                use_agent = data.get("agent", False)
+                await handle_text_chat(websocket, data["text"], tts_engine=tts, use_agent=use_agent)
 
             elif msg_type == "audio":
                 stt = get_stt_engine()
                 tts = get_tts_engine()
-                await handle_audio_chat(websocket, data["data"], stt, tts_engine=tts)
+                use_agent = data.get("agent", False)
+                await handle_audio_chat(websocket, data["data"], stt, tts_engine=tts, use_agent=use_agent)
 
             else:
                 await websocket.send_json({
