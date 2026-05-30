@@ -1,6 +1,6 @@
 import { useEffect, useRef, useCallback, useState } from "react";
 import * as PIXI from "pixi.js";
-import { Live2DModel } from "pixi-live2d-display";
+import { Live2DModel } from "pixi-live2d-display/cubism4";
 import { applyEmotion, resetEmotionCache } from "../lib/live2d";
 import { startLipSync, stopLipSync } from "../lib/audioUtils";
 

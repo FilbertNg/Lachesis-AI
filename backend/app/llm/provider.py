@@ -133,7 +133,11 @@ async def stream_with_fallback(
     service-unavailable (503) / connection error, moves to the next provider
     and retries the full stream.  Falls back to local Ollama if all cloud
     providers are exhausted.
+
+    Traces every LLM call to Langfuse when configured.
     """
+    from app.observability import get_callbacks
+
     errors: list[str] = []
 
     for env_var, name, factory in PROVIDER_CHAIN:
@@ -143,7 +147,9 @@ async def stream_with_fallback(
         for attempt in range(max_retries):
             try:
                 llm = factory()
-                async for chunk in llm.astream(messages):
+                async for chunk in llm.astream(
+                    messages, config={"callbacks": get_callbacks()},
+                ):
                     yield chunk
                 return  # Success — entire stream consumed
             except Exception as e:
@@ -172,7 +178,9 @@ async def stream_with_fallback(
     logger.warning("All cloud providers failed, trying Ollama")
     try:
         llm = get_ollama_llm()
-        async for chunk in llm.astream(messages):
+        async for chunk in llm.astream(
+            messages, config={"callbacks": get_callbacks()},
+        ):
             yield chunk
     except Exception as e:
         logger.error("Ollama also failed: %s", e)

@@ -113,7 +113,7 @@ class TTSEngine:
         )
 
         resp = await client.get(
-            f"{self.api_url}/synthesis",
+            f"{self.api_url}/voice",
             params=params,
         )
         resp.raise_for_status()

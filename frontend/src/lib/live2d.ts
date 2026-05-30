@@ -1,4 +1,4 @@
-import { Live2DModel } from "pixi-live2d-display";
+import { Live2DModel } from "pixi-live2d-display/cubism4";
 
 /**
  * Emotion-to-expression/motion mapping for the Haru Live2D model.
