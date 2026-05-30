@@ -34,6 +34,11 @@ export interface AudioChunkMessage {
   data: string; // base64-encoded WAV audio
 }
 
+export interface TranscriptionMessage {
+  type: "transcription";
+  text: string;
+}
+
 export interface DoneMessage {
   type: "done";
 }
@@ -47,5 +52,6 @@ export type ServerMessage =
   | SentenceMessage
   | EmotionMessage
   | AudioChunkMessage
+  | TranscriptionMessage
   | DoneMessage
   | ErrorMessage;

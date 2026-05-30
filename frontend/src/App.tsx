@@ -1,10 +1,38 @@
+import { useCallback } from "react";
 import { useWebSocket } from "./hooks/useWebSocket";
+import { useAudioCapture } from "./hooks/useAudioCapture";
 import { TextInput } from "./components/TextInput";
 import { SubtitleOverlay } from "./components/SubtitleOverlay";
 
 export default function App() {
-  const { sentences, isConnected, isStreaming, sendText, currentEmotion } =
-    useWebSocket();
+  const {
+    sentences,
+    isConnected,
+    isStreaming,
+    sendText,
+    send,
+    currentEmotion,
+    lastTranscription,
+  } = useWebSocket();
+
+  const handleAudioReady = useCallback(
+    (base64Wav: string) => {
+      // Clear previous response and send audio to backend
+      send({ type: "audio", data: base64Wav });
+    },
+    [send],
+  );
+
+  const { isRecording, startRecording, stopRecording } =
+    useAudioCapture(handleAudioReady);
+
+  const handleMicToggle = useCallback(() => {
+    if (isRecording) {
+      stopRecording();
+    } else {
+      startRecording();
+    }
+  }, [isRecording, startRecording, stopRecording]);
 
   return (
     <div className="app">
@@ -32,13 +60,26 @@ export default function App() {
           </div>
         </div>
 
+        {/* Transcription feedback */}
+        {lastTranscription && (
+          <div className="transcription-bar">
+            <span className="transcription-label">You said:</span>
+            <span className="transcription-text">{lastTranscription}</span>
+          </div>
+        )}
+
         {/* Subtitle overlay */}
         <SubtitleOverlay sentences={sentences} isStreaming={isStreaming} />
 
-        {/* Mic button — placeholder for Session 3 */}
+        {/* Mic button */}
         <div className="mic-area">
-          <button className="mic-button" disabled title="Voice input coming in Session 3">
-            🎤
+          <button
+            className={`mic-button ${isRecording ? "recording" : ""}`}
+            onClick={handleMicToggle}
+            disabled={!isConnected || isStreaming}
+            title={isRecording ? "Stop recording" : "Start voice input"}
+          >
+            {isRecording ? "⏹" : "🎤"}
           </button>
         </div>
 

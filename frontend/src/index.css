@@ -244,6 +244,47 @@ body {
   cursor: not-allowed;
 }
 
+.mic-button.recording {
+  background: #ef4444;
+  border-color: #ef4444;
+  animation: mic-pulse 1s infinite;
+}
+
+@keyframes mic-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.5);
+  }
+  50% {
+    box-shadow: 0 0 0 10px rgba(239, 68, 68, 0);
+  }
+}
+
+/* ── Transcription Bar ────────────────────────────────────────────────── */
+
+.transcription-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  font-size: 0.85rem;
+}
+
+.transcription-label {
+  color: var(--text-muted);
+  font-weight: 600;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+}
+
+.transcription-text {
+  color: var(--text);
+  font-style: italic;
+}
+
 /* ── Text Input ───────────────────────────────────────────────────────── */
 
 .text-input {

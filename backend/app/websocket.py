@@ -2,13 +2,18 @@
 
 from __future__ import annotations
 
+import base64
 import logging
+from typing import TYPE_CHECKING
 
 from fastapi import WebSocket
 
 from app.llm.parser import parse_stream
 from app.llm.prompt import SYSTEM_PROMPT
 from app.llm.provider import get_llm
+
+if TYPE_CHECKING:
+    from app.stt.whisper_engine import WhisperEngine
 
 logger = logging.getLogger(__name__)
 
@@ -89,4 +94,44 @@ async def handle_text_chat(websocket: WebSocket, user_message: str) -> None:
 
     except Exception as e:
         logger.error("Error in text chat handler: %s", e, exc_info=True)
+        await websocket.send_json({"type": "error", "message": str(e)})
+
+
+async def handle_audio_chat(
+    websocket: WebSocket,
+    audio_data_b64: str,
+    stt_engine: WhisperEngine,
+) -> None:
+    """Handle an audio chat message: decode → STT → LLM → stream sentences.
+
+    The audio is expected as base64-encoded WAV bytes from the browser.
+
+    Protocol (Server → Client):
+        {"type": "transcription", "text": "..."}
+        Then same as handle_text_chat (sentences + done).
+    """
+    try:
+        # Decode base64 audio
+        audio_bytes = base64.b64decode(audio_data_b64)
+        logger.debug("Received audio: %d bytes", len(audio_bytes))
+
+        # Transcribe
+        text = stt_engine.transcribe_bytes(audio_bytes)
+        logger.info("STT transcription: '%s'", text)
+
+        if not text.strip():
+            await websocket.send_json({
+                "type": "error",
+                "message": "Could not transcribe audio — no speech detected.",
+            })
+            return
+
+        # Send transcription to client so they can see what was heard
+        await websocket.send_json({"type": "transcription", "text": text})
+
+        # Feed transcription to LLM text pipeline
+        await handle_text_chat(websocket, text)
+
+    except Exception as e:
+        logger.error("Error in audio chat handler: %s", e, exc_info=True)
         await websocket.send_json({"type": "error", "message": str(e)})

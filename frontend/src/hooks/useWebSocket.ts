@@ -16,6 +16,8 @@ export interface UseWebSocketReturn {
   send: (data: object) => void;
   /** Current emotion from the latest message. */
   currentEmotion: string;
+  /** Latest STT transcription text. */
+  lastTranscription: string | null;
 }
 
 export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
@@ -24,6 +26,7 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
   const [isConnected, setIsConnected] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const [currentEmotion, setCurrentEmotion] = useState("neutral");
+  const [lastTranscription, setLastTranscription] = useState<string | null>(null);
 
   useEffect(() => {
     const ws = new WebSocket(url);
@@ -56,6 +59,10 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
           setCurrentEmotion(data.emotion);
           break;
 
+        case "transcription":
+          setLastTranscription(data.text);
+          break;
+
         case "done":
           setIsStreaming(false);
           break;
@@ -83,6 +90,7 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
     if (!text.trim()) return;
     setSentences([]); // Clear previous response
     setCurrentEmotion("neutral");
+    setLastTranscription(null);
     setIsStreaming(true);
     wsRef.current?.send(JSON.stringify({ type: "text", text }));
   }, []);
@@ -91,5 +99,13 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
     wsRef.current?.send(JSON.stringify(data));
   }, []);
 
-  return { sentences, isConnected, isStreaming, sendText, send, currentEmotion };
+  return {
+    sentences,
+    isConnected,
+    isStreaming,
+    sendText,
+    send,
+    currentEmotion,
+    lastTranscription,
+  };
 }

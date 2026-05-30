@@ -165,12 +165,12 @@ Lachesis_AI/
 - [x] **S2.CHECKPOINT** — Verify: Open browser, type message, see streaming JP + EN sentences with emotion tags
 
 ### Session 3: Voice Input (STT)
-- [ ] **S3.1** — Install faster-whisper + ctranslate2 (`uv add faster-whisper ctranslate2`)
-- [ ] **S3.2** — Implement `whisper_engine.py` with streaming transcription
-- [ ] **S3.3** — Add audio upload WebSocket endpoint (receive audio chunks from browser)
-- [ ] **S3.4** — Implement `useAudioCapture` hook (Web Audio API → send chunks via WS)
-- [ ] **S3.5** — Wire: mic → audio chunks → WS → STT → text → LLM pipeline
-- [ ] **S3.CHECKPOINT** — Verify: Speak into mic, see your words transcribed, then LLM responds with JP + EN text
+- [x] **S3.1** — Install faster-whisper + ctranslate2 (`uv add faster-whisper ctranslate2`)
+- [x] **S3.2** — Implement `whisper_engine.py` with streaming transcription
+- [x] **S3.3** — Add audio upload WebSocket endpoint (receive audio chunks from browser)
+- [x] **S3.4** — Implement `useAudioCapture` hook (Web Audio API → send chunks via WS)
+- [x] **S3.5** — Wire: mic → audio chunks → WS → STT → text → LLM pipeline
+- [x] **S3.CHECKPOINT** — Verify: Speak into mic, see your words transcribed, then LLM responds with JP + EN text
 
 ### Session 4: Voice Output (TTS)
 - [ ] **S4.1** — Set up Style-Bert-VITS2 JP Extra (install + download a default JP voice model)
