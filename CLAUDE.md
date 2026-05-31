@@ -15,7 +15,7 @@ Real-time AI companion web app with **multiple selectable characters**. User spe
 ## Common Commands
 
 ```bash
-cd backend && uv run uvicorn app.main:app --reload   # Backend
+cd backend && uv run python -m app.main               # Backend (port from .env)
 cd frontend && npm run dev                            # Frontend
 docker compose up -d                                  # TTS server (Docker)
 cd backend && uv run pytest                           # 40 tests
@@ -113,6 +113,7 @@ frontend/src/
 - **Character prompt template** — `{{variable}}` placeholders filled by string replace. Keep template in sync with CharacterProfile properties.
 - **Memory DB location** — `backend/data/lachesis.db`. Auto-created on first run. To reset: delete the file.
 - **Memory injection** — Memory block appended to system prompt in `handle_text_chat`, NOT in `build_system_prompt`. Facts extracted from user messages via regex patterns in `extractor.py`.
+- **Backend port** — Set `VITE_BACKEND_PORT` in root `.env`. Both backend (via `os.getenv`) and frontend (via Vite `import.meta.env` + `vite.config.ts` proxy) read from the same var. Change one number, both sides update.
 
 ## Current LLM Models (2026-05-31)
 
@@ -131,6 +132,7 @@ frontend/src/
 
 ## Change Log
 
+- **2026-06-01**: Configurable backend port — `VITE_BACKEND_PORT` in root `.env` (default 8000). Backend reads via `os.getenv` in `if __name__` block. Frontend reads via Vite `envDir: ".."` + `import.meta.env`. `vite.config.ts` proxy uses `loadEnv` for same var. One place to change, both sides follow. Files: `.env`, `.env.example`, `main.py`, `vite.config.ts`, `useWebSocket.ts`, new `vite-env.d.ts`.
 - **2026-06-01**: Emotion-modulated TTS pacing — `emotion_modulation.json` delta table applied on top of character baseline params per-sentence. `style_weight` added to TTS API call. Character TTS params now actually threaded through (were dead config before). Frontend settings panel with sliders + save. REST endpoints `GET/PUT /tts/pacing` with hot-reload. Files: `tts/emotion_modulation.py` + `.json`, updated `bert_vits.py`, `sentence_router.py`, `websocket.py`, `main.py`. Frontend: `TtsPacingPanel.tsx`, `usePacingSettings.ts`.
 - **2026-06-01**: Persistent memory system Phase 1 — SQLite database with 4-layer memory (working, session summary, semantic facts, episodic), rule-based fact extraction from user messages, episode detection for emotional moments, session summary generation on disconnect, memory block injection into system prompt. Files: `backend/app/memory/` (6 new modules), modified `websocket.py` + `main.py`.
 - **2026-05-31**: Multi-character system (3 characters, JSON profiles, prompt template, frontend selector), conversation memory (session-based, 20 messages), speech recognition append mode, fixed TTS 422 (model_name, /models/info, style fallback), fixed Langfuse auth (init core client first), structured backend logging, TTS options docs.

@@ -331,3 +331,13 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             logger.warning("Failed to finalize session %s: %s", session.session_id[:8], e)
     except Exception as e:
         logger.error("WebSocket error: %s", e, exc_info=True)
+
+
+if __name__ == "__main__":
+    import os
+
+    import uvicorn
+
+    port = int(os.getenv("VITE_BACKEND_PORT", "8000"))
+    logger.info("Starting Lachesis AI on port %d", port)
+    uvicorn.run("app.main:app", host="0.0.0.0", port=port, reload=True)

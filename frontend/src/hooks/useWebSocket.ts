@@ -1,7 +1,9 @@
 import { useRef, useEffect, useCallback, useState } from "react";
-import type { CharacterInfo, SentenceMessage, ServerMessage } from "../types";
+import type { CharacterInfo, SentenceMessage, ServerMessage, ConversationInfo } from "../types";
 
-const WS_URL = "ws://localhost:8000/ws";
+const backendPort = import.meta.env.VITE_BACKEND_PORT || "8000";
+const WS_URL = `ws://localhost:${backendPort}/ws`;
+const API_URL = `http://localhost:${backendPort}`;
 
 export interface UseWebSocketReturn {
   /** All sentences received in the current response cycle. */
@@ -28,6 +30,18 @@ export interface UseWebSocketReturn {
   switchCharacter: (characterId: string) => void;
   /** Clear conversation history. */
   clearHistory: () => void;
+  /** All past conversations. */
+  conversations: ConversationInfo[];
+  /** Active conversation ID. */
+  activeConversationId: string | null;
+  /** Active conversation display name. */
+  activeConversationName: string;
+  /** Load a past conversation. */
+  loadConversation: (id: string) => void;
+  /** Start a new fresh conversation. */
+  newConversation: () => void;
+  /** Refresh conversation list from server. */
+  fetchConversations: () => void;
 }
 
 export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
@@ -41,6 +55,18 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
   const [activeCharacter, setActiveCharacter] = useState<CharacterInfo | null>(null);
   const [characters, setCharacters] = useState<CharacterInfo[]>([]);
 
+  // Conversation state
+  const [conversations, setConversations] = useState<ConversationInfo[]>([]);
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [activeConversationName, setActiveConversationName] = useState("");
+
+  const fetchConversations = useCallback(() => {
+    fetch(`${API_URL}/conversations`)
+      .then((r) => r.json())
+      .then((data: ConversationInfo[]) => setConversations(data))
+      .catch((err) => console.error("[API] Failed to fetch conversations:", err));
+  }, []);
+
   useEffect(() => {
     const ws = new WebSocket(url);
 
@@ -49,6 +75,8 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
       console.log("[WS] Connected to", url);
       // Request character list on connect
       ws.send(JSON.stringify({ type: "get_characters" }));
+      // Fetch conversation list
+      fetchConversations();
     };
 
     ws.onclose = () => {
@@ -84,6 +112,8 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
 
         case "done":
           setIsStreaming(false);
+          // Refresh conversations list after each exchange
+          fetchConversations();
           break;
 
         case "error":
@@ -110,6 +140,39 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
         case "history_cleared":
           console.log("[WS] History cleared");
           break;
+
+        case "conversation_created":
+          setActiveConversationId(data.conversation_id);
+          setActiveConversationName(data.display_name);
+          setSentences([]);
+          setCurrentEmotion("neutral");
+          setAudioChunk(null);
+          console.log("[WS] New conversation:", data.display_name);
+          fetchConversations();
+          break;
+
+        case "conversation_loaded":
+          setActiveConversationId(data.conversation_id);
+          setActiveConversationName(data.display_name);
+          // Convert loaded messages to sentence format for subtitle display
+          const loadedSentences: SentenceMessage[] = data.messages
+            .filter((m) => m.role === "assistant" && m.content)
+            .flatMap((m) => {
+              // Parse EMO:...|JP:...|EN:... lines from the content
+              const lines = m.content.split("\n").filter((l: string) => l.startsWith("EMO:"));
+              return lines.map((line: string) => {
+                const parts = line.split("|");
+                const emotion = parts[0]?.replace("EMO:", "") || "neutral";
+                const japanese = parts[1]?.replace("JP:", "") || "";
+                const english = parts[2]?.replace("EN:", "") || "";
+                return { type: "sentence" as const, emotion, japanese, english };
+              });
+            });
+          setSentences(loadedSentences);
+          setCurrentEmotion("neutral");
+          setAudioChunk(null);
+          console.log("[WS] Loaded conversation:", data.display_name, `(${data.messages.length} messages)`);
+          break;
       }
     };
 
@@ -119,7 +182,7 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
       ws.close();
       wsRef.current = null;
     };
-  }, [url]);
+  }, [url, fetchConversations]);
 
   const sendText = useCallback((text: string, useAgent: boolean = false) => {
     if (!text.trim()) return;
@@ -143,6 +206,14 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
     wsRef.current?.send(JSON.stringify({ type: "clear_history" }));
   }, []);
 
+  const loadConversation = useCallback((id: string) => {
+    wsRef.current?.send(JSON.stringify({ type: "load_conversation", conversation_id: id }));
+  }, []);
+
+  const newConversation = useCallback(() => {
+    wsRef.current?.send(JSON.stringify({ type: "new_conversation" }));
+  }, []);
+
   return {
     sentences,
     isConnected,
@@ -156,5 +227,11 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
     characters,
     switchCharacter,
     clearHistory,
+    conversations,
+    activeConversationId,
+    activeConversationName,
+    loadConversation,
+    newConversation,
+    fetchConversations,
   };
 }
