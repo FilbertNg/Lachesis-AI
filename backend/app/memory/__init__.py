@@ -7,11 +7,25 @@ Public API for other modules to use:
 - extract_facts()            — rule-based fact extraction
 - detect_episode()           — episode detection
 - finalize_session()         — end-of-session summary
+- create_conversation()      — create new conversation record
+- list_conversations()       — list all conversations
+- get_conversation()         — get conversation with messages
+- get_conversation_messages() — get messages for a conversation
+- delete_conversation()      — delete conversation + messages
+- update_conversation_count() — update message count after chat
 """
 
 from app.memory.database import init_db, shutdown_db, get_db
 from app.memory.prompt_builder import get_memory_prompt_text, load_memory_block
-from app.memory.store import log_message
+from app.memory.store import (
+    log_message,
+    create_conversation,
+    list_conversations,
+    get_conversation,
+    get_conversation_messages,
+    delete_conversation,
+    update_conversation_count,
+)
 from app.memory.extractor import extract_facts, detect_episode, finalize_session
 
 __all__ = [
@@ -21,6 +35,12 @@ __all__ = [
     "get_memory_prompt_text",
     "load_memory_block",
     "log_message",
+    "create_conversation",
+    "list_conversations",
+    "get_conversation",
+    "get_conversation_messages",
+    "delete_conversation",
+    "update_conversation_count",
     "extract_facts",
     "detect_episode",
     "finalize_session",

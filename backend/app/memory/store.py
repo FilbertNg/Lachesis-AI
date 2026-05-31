@@ -357,3 +357,181 @@ def clear_context(context_key: str, user_id: int = DEFAULT_USER_ID) -> None:
         (user_id, context_key),
     )
     db.commit()
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Conversation Management
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def create_conversation(
+    session_id: str,
+    character_id: str,
+    user_id: int = DEFAULT_USER_ID,
+) -> dict[str, Any]:
+    """Create a new conversation record with a Date-Character-Number display name.
+
+    Display name format: "2026-06-01_hana_1"
+    Number auto-increments per date+character combination.
+
+    Returns the conversation dict.
+    """
+    db = get_db()
+    now = _now()
+    date_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+    # Count existing conversations for today + character to get next number
+    row = db.query_one(
+        """SELECT COUNT(*) as cnt FROM conversations
+           WHERE user_id = ? AND character_id = ? AND date(created_at) = date(?)""",
+        (user_id, character_id, now),
+    )
+    number = (row["cnt"] if row else 0) + 1  # type: ignore[index]
+    display_name = f"{date_str}_{character_id}_{number}"
+
+    db.execute(
+        """INSERT INTO conversations (id, display_name, character_id, user_id, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (session_id, display_name, character_id, user_id, now, now),
+    )
+    db.commit()
+
+    logger.info("Created conversation: %s (%s)", display_name, session_id[:8])
+
+    return {
+        "id": session_id,
+        "display_name": display_name,
+        "character_id": character_id,
+        "user_id": user_id,
+        "message_count": 0,
+        "created_at": now,
+        "updated_at": now,
+    }
+
+
+def list_conversations(
+    limit: int = 50,
+    user_id: int = DEFAULT_USER_ID,
+) -> list[dict[str, Any]]:
+    """List all conversations for a user, newest first.
+
+    Each item includes a preview of the last message.
+    """
+    db = get_db()
+    rows = db.query_all(
+        """SELECT c.id, c.display_name, c.character_id, c.message_count,
+                  c.created_at, c.updated_at
+           FROM conversations c
+           WHERE c.user_id = ?
+           ORDER BY c.updated_at DESC
+           LIMIT ?""",
+        (user_id, limit),
+    )
+
+    conversations = []
+    for row in rows:
+        conv = {
+            "id": row["id"],
+            "display_name": row["display_name"],
+            "character_id": row["character_id"],
+            "message_count": row["message_count"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+        }
+        # Get last message preview
+        last_msg = db.query_one(
+            """SELECT content FROM conversation_log
+               WHERE session_id = ? ORDER BY created_at DESC LIMIT 1""",
+            (row["id"],),
+        )
+        conv["last_message"] = last_msg["content"][:80] if last_msg else None
+        conversations.append(conv)
+
+    return conversations
+
+
+def get_conversation_messages(
+    conversation_id: str,
+    user_id: int = DEFAULT_USER_ID,
+) -> list[dict[str, Any]]:
+    """Get all messages for a specific conversation."""
+    db = get_db()
+    rows = db.query_all(
+        """SELECT role, content, emotion, created_at
+           FROM conversation_log
+           WHERE user_id = ? AND session_id = ?
+           ORDER BY created_at ASC""",
+        (user_id, conversation_id),
+    )
+    return [
+        {
+            "role": row["role"],
+            "content": row["content"],
+            "emotion": row["emotion"],
+            "created_at": row["created_at"],
+        }
+        for row in rows
+    ]
+
+
+def get_conversation(
+    conversation_id: str,
+    user_id: int = DEFAULT_USER_ID,
+) -> dict[str, Any] | None:
+    """Get a single conversation by ID with its messages."""
+    db = get_db()
+    row = db.query_one(
+        """SELECT id, display_name, character_id, message_count, created_at, updated_at
+           FROM conversations WHERE id = ? AND user_id = ?""",
+        (conversation_id, user_id),
+    )
+    if row is None:
+        return None
+
+    return {
+        "id": row["id"],
+        "display_name": row["display_name"],
+        "character_id": row["character_id"],
+        "message_count": row["message_count"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "messages": get_conversation_messages(conversation_id, user_id),
+    }
+
+
+def update_conversation_count(
+    session_id: str,
+    user_id: int = DEFAULT_USER_ID,
+) -> None:
+    """Update message_count and updated_at for a conversation."""
+    db = get_db()
+    count = get_session_message_count(session_id, user_id)
+    db.execute(
+        """UPDATE conversations SET message_count = ?, updated_at = ?
+           WHERE id = ? AND user_id = ?""",
+        (count, _now(), session_id, user_id),
+    )
+    db.commit()
+
+
+def delete_conversation(
+    conversation_id: str,
+    user_id: int = DEFAULT_USER_ID,
+) -> bool:
+    """Delete a conversation and all its messages. Returns True if deleted."""
+    db = get_db()
+    # Delete messages first
+    db.execute(
+        "DELETE FROM conversation_log WHERE session_id = ? AND user_id = ?",
+        (conversation_id, user_id),
+    )
+    # Delete conversation record
+    cur = db.execute(
+        "DELETE FROM conversations WHERE id = ? AND user_id = ?",
+        (conversation_id, user_id),
+    )
+    db.commit()
+    deleted = cur.rowcount > 0
+    if deleted:
+        logger.info("Deleted conversation: %s", conversation_id[:8])
+    return deleted

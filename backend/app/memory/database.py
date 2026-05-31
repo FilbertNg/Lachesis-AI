@@ -85,7 +85,20 @@ CREATE TABLE IF NOT EXISTS active_context (
     UNIQUE(user_id, context_key)
 );
 
+-- Conversation metadata (display names, character tracking)
+CREATE TABLE IF NOT EXISTS conversations (
+    id            TEXT PRIMARY KEY,
+    display_name  TEXT NOT NULL,
+    character_id  TEXT NOT NULL,
+    user_id       INTEGER NOT NULL REFERENCES user_profile(id),
+    message_count INTEGER NOT NULL DEFAULT 0,
+    created_at    TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 -- Indexes for common queries
+CREATE INDEX IF NOT EXISTS idx_conversations_user_date
+    ON conversations(user_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_semantic_user_category
     ON semantic_memory(user_id, category);
 CREATE INDEX IF NOT EXISTS idx_episodic_user_date

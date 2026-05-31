@@ -28,12 +28,23 @@ export interface ClearHistoryMessage {
   type: "clear_history";
 }
 
+export interface LoadConversationMessage {
+  type: "load_conversation";
+  conversation_id: string;
+}
+
+export interface NewConversationMessage {
+  type: "new_conversation";
+}
+
 export type ClientMessage =
   | TextMessage
   | AudioMessage
   | SwitchCharacterMessage
   | GetCharactersMessage
-  | ClearHistoryMessage;
+  | ClearHistoryMessage
+  | LoadConversationMessage
+  | NewConversationMessage;
 
 // ── Server → Client ────────────────────────────────────────────────────────
 
@@ -100,6 +111,31 @@ export interface HistoryClearedMessage {
   type: "history_cleared";
 }
 
+// ── Conversation types ──────────────────────────────────────────────────────
+
+export interface ConversationInfo {
+  id: string;
+  display_name: string;
+  character_id: string;
+  message_count: number;
+  created_at: string;
+  last_message: string | null;
+}
+
+export interface ConversationCreatedMessage {
+  type: "conversation_created";
+  conversation_id: string;
+  display_name: string;
+}
+
+export interface ConversationLoadedMessage {
+  type: "conversation_loaded";
+  conversation_id: string;
+  display_name: string;
+  character_id: string;
+  messages: { role: string; content: string; emotion?: string | null }[];
+}
+
 export type ServerMessage =
   | SentenceMessage
   | EmotionMessage
@@ -109,4 +145,6 @@ export type ServerMessage =
   | ErrorMessage
   | CharacterChangedMessage
   | CharactersListMessage
-  | HistoryClearedMessage;
+  | HistoryClearedMessage
+  | ConversationCreatedMessage
+  | ConversationLoadedMessage;

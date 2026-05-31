@@ -22,3 +22,5 @@ frontend/dist/
 .vscode/
 .idea/
 tts-server/
+
+backend/data/lachesis.db
