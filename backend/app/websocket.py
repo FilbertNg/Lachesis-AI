@@ -3,12 +3,15 @@
 Each WebSocket connection maintains per-session state:
 - Active character (switchable mid-session)
 - Conversation history (recent messages for memory)
+- Session ID for persistent memory logging
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import logging
+import uuid
 from typing import TYPE_CHECKING
 
 from fastapi import WebSocket
@@ -18,6 +21,12 @@ from app.characters import CharacterProfile
 from app.llm.parser import parse_stream
 from app.llm.prompt import build_system_prompt
 from app.llm.provider import stream_with_fallback
+from app.memory import (
+    log_message,
+    extract_facts,
+    detect_episode,
+    get_memory_prompt_text,
+)
 
 if TYPE_CHECKING:
     from app.stt.whisper_engine import WhisperEngine
@@ -38,6 +47,8 @@ class SessionState:
     def __init__(self) -> None:
         self.character: CharacterProfile = get_character()
         self.history: list[dict] = []  # [{role, content}, ...]
+        self.session_id: str = uuid.uuid4().hex[:16]  # Short unique session ID
+        self.user_id: int = 1  # Default user for now
 
     def add_message(self, role: str, content: str) -> None:
         """Add a message to conversation history, trimming old messages."""
@@ -90,17 +101,19 @@ async def _stream_line_buffer(
     text_stream,
     websocket: WebSocket,
     router: object | None,
-) -> None:
+) -> str:
     """Process a streaming text source with line buffering and sentence dispatch.
 
-    Shared between plain LLM and agent modes.
+    Returns the full accumulated text (for memory logging).
     """
     line_buffer = ""
+    full_text = ""
 
     async for content in text_stream:
         if not content:
             continue
 
+        full_text += content
         line_buffer += content
 
         # Split on newlines — last segment may be incomplete
@@ -134,6 +147,8 @@ async def _stream_line_buffer(
     if line_buffer.strip():
         await _dispatch_sentences(line_buffer, websocket, router)
 
+    return full_text
+
 
 async def handle_text_chat(
     websocket: WebSocket,
@@ -145,29 +160,40 @@ async def handle_text_chat(
     """Handle a text chat message: send to LLM or agent, stream parsed sentences back.
 
     Uses the session's character for the system prompt and the session's
-    conversation history for memory.
+    conversation history for memory. Logs all messages to persistent memory.
     """
     character = session.character
     system_prompt = build_system_prompt(character)
 
+    # Inject memory block into system prompt
+    memory_text = get_memory_prompt_text(user_message, session.user_id)
+    if memory_text:
+        system_prompt += memory_text
+
     logger.info(
-        "Text chat: character=%s, message='%s', agent=%s",
-        character.name, user_message[:80], use_agent,
+        "Text chat: character=%s, session=%s, message='%s', agent=%s",
+        character.name, session.session_id[:8], user_message[:80], use_agent,
     )
 
     # Set up sentence router if TTS is available
     router = None
     if tts_engine is not None:
         from app.pipeline.sentence_router import SentenceRouter
-        router = SentenceRouter(tts_engine, websocket)
+        router = SentenceRouter(
+            tts_engine, websocket,
+            character_tts=character.tts,
+        )
 
+    assistant_text = ""
     try:
         if use_agent:
             logger.info("Using agent mode (LangGraph)")
-            await _handle_agent_mode(websocket, user_message, session, router)
+            assistant_text = await _handle_agent_mode(websocket, user_message, session, router)
         else:
             logger.info("Using plain LLM mode")
-            await _handle_plain_llm_mode(websocket, user_message, session, system_prompt, router)
+            assistant_text = await _handle_plain_llm_mode(
+                websocket, user_message, session, system_prompt, router,
+            )
 
         # Wait for all TTS tasks to complete
         if router:
@@ -180,8 +206,35 @@ async def handle_text_chat(
         logger.error("Error in text chat handler: %s", e, exc_info=True)
         await websocket.send_json({"type": "error", "message": str(e)})
 
-    # Store in conversation history AFTER successful response
+    # ── Memory operations (after response) ─────────────────────────────────
+    # Log messages to persistent storage
+    log_message(session.session_id, "user", user_message, user_id=session.user_id)
+    if assistant_text:
+        log_message(session.session_id, "assistant", assistant_text, user_id=session.user_id)
+
+    # Store in session conversation history
     session.add_message("user", user_message)
+    if assistant_text:
+        session.add_message("assistant", assistant_text)
+
+    # Background extraction (non-blocking)
+    asyncio.create_task(_run_extraction(
+        user_message, assistant_text, session.session_id, session.user_id,
+    ))
+
+
+async def _run_extraction(
+    user_message: str,
+    assistant_text: str,
+    session_id: str,
+    user_id: int,
+) -> None:
+    """Run fact extraction and episode detection in the background."""
+    try:
+        extract_facts(user_message, user_id)
+        detect_episode(user_message, assistant_text, session_id, user_id)
+    except Exception as e:
+        logger.warning("Memory extraction failed: %s", e)
 
 
 async def _handle_plain_llm_mode(
@@ -190,17 +243,19 @@ async def _handle_plain_llm_mode(
     session: SessionState,
     system_prompt: str,
     router: object | None,
-) -> None:
-    """Standard LLM streaming with conversation memory."""
+) -> str:
+    """Standard LLM streaming with conversation memory.
+
+    Returns the full assistant response text.
+    """
     messages = [{"role": "system", "content": system_prompt}]
     messages.extend(session.get_messages())
-    # User message already added by handle_text_chat after success
 
     async def _content_iter():
         async for chunk in stream_with_fallback(messages):
             yield chunk.content
 
-    await _stream_line_buffer(_content_iter(), websocket, router)
+    return await _stream_line_buffer(_content_iter(), websocket, router)
 
 
 async def _handle_agent_mode(
@@ -208,8 +263,11 @@ async def _handle_agent_mode(
     user_message: str,  # noqa: ARG001 — used in _agent_content_iter closure
     session: SessionState,
     router: object | None,
-) -> None:
-    """Agent mode with LangGraph tool calling and conversation memory."""
+) -> str:
+    """Agent mode with LangGraph tool calling and conversation memory.
+
+    Returns the full assistant response text.
+    """
     from app.agent.graph import stream_agent_response
     from langchain_core.messages import HumanMessage
 
@@ -224,7 +282,7 @@ async def _handle_agent_mode(
         async for text in stream_agent_response(user_message, conversation_history=history_messages):
             yield text
 
-    await _stream_line_buffer(_agent_content_iter(), websocket, router)
+    return await _stream_line_buffer(_agent_content_iter(), websocket, router)
 
 
 async def handle_audio_chat(

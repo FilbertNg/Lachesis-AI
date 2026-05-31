@@ -14,6 +14,7 @@ import logging
 from typing import TYPE_CHECKING
 
 from app.llm.parser import ParsedSentence
+from app.tts.emotion_modulation import modulate
 
 if TYPE_CHECKING:
     from fastapi import WebSocket
@@ -29,9 +30,15 @@ class SentenceRouter:
     response, so TTS can use prior context for better prosody.
     """
 
-    def __init__(self, tts_engine: TTSEngine, websocket: WebSocket) -> None:
+    def __init__(
+        self,
+        tts_engine: TTSEngine,
+        websocket: WebSocket,
+        character_tts: dict | None = None,
+    ) -> None:
         self.tts = tts_engine
         self.ws = websocket
+        self.character_tts = character_tts or {}
         self.context_buffer: list[str] = []  # Accumulated JP text
         self._synthesis_tasks: list[asyncio.Task] = []
         self._audio_sequence: int = 0  # Monotonic counter for audio ordering
@@ -64,16 +71,34 @@ class SentenceRouter:
         self.context_buffer.append(sentence.japanese)
         context = "。".join(self.context_buffer)
 
-        # 4. Synthesize audio in background task
+        # 4. Compute modulated TTS params from character baseline + emotion
+        params = modulate(sentence.emotion, self.character_tts)
+
+        # 5. Synthesize audio in background task
         seq = self._audio_sequence
         self._audio_sequence += 1
         task = asyncio.create_task(
-            self._synthesize_and_send(sentence.japanese, sentence.emotion, context, seq)
+            self._synthesize_and_send(
+                text=sentence.japanese,
+                emotion=sentence.emotion,
+                context=context,
+                sequence=seq,
+                sdp_ratio=params.sdp_ratio,
+                length=params.length,
+                style_weight=params.style_weight,
+            )
         )
         self._synthesis_tasks.append(task)
 
     async def _synthesize_and_send(
-        self, text: str, emotion: str, context: str, sequence: int
+        self,
+        text: str,
+        emotion: str,
+        context: str,
+        sequence: int,
+        sdp_ratio: float = 0.2,
+        length: float = 1.0,
+        style_weight: float = 1.0,
     ) -> None:
         """Synthesize text and send audio chunk to client."""
         try:
@@ -81,6 +106,9 @@ class SentenceRouter:
                 text=text,
                 context=context,
                 emotion=emotion,
+                sdp_ratio=sdp_ratio,
+                length=length,
+                style_weight=style_weight,
             )
 
             # Encode as base64 and send with sequence number for client ordering
@@ -92,8 +120,9 @@ class SentenceRouter:
             })
 
             logger.info(
-                "Sent audio chunk #%d: %d bytes for '%s'",
+                "Sent audio chunk #%d: %d bytes for '%s' (length=%.2f, sdp=%.2f, style=%.2f)",
                 sequence, len(audio_bytes), text[:40],
+                length, sdp_ratio, style_weight,
             )
 
         except Exception as e:

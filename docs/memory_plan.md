@@ -1,6 +1,6 @@
 # Lachesis AI — Memory Architecture Plan
 
-> **Status**: Draft — Awaiting decision on preferences (marked with ❓)
+> **Status**: Phase 1 ✅ Implemented — Phase 2-4 pending
 >
 > **Goal**: Give Lachesis persistent, natural-feeling memory across sessions so the character genuinely *remembers* the user — conversations, feelings, shared moments, and ongoing context.
 
@@ -381,54 +381,223 @@ If memory exceeds budget, trim in this order:
 
 ---
 
-## 7. Alternative Approaches
+## 7. Custom SQLite vs LangMem SDK — Full Trade-Off Analysis
 
-### Alternative A: LangMem SDK (LangChain-native)
+> This section replaces the previous "Alternative Approaches" with an in-depth comparison
+> between the **recommended Custom SQLite** approach and the **LangMem SDK** approach,
+> since these are the two most viable options for Lachesis.
 
-**What**: [LangMem](https://langchain-ai.github.io/langmem/concepts/conceptual_guide/) is LangChain's official memory SDK. It handles extraction, storage, and retrieval out of the box.
+### 7.1 How Each Approach Works
 
-| Pros | Cons |
-|------|------|
-| Built for LangChain (which you already use) | Adds a dependency layer |
-| Handles extraction, consolidation automatically | Less control over the memory format |
-| Supports episodic + semantic + procedural | May be overkill for single-user |
-| Active development & community | Documentation still maturing |
+#### Custom SQLite — "Background Memory Manager"
 
-**When to choose this**: If you want to move fast and don't need fine-grained control over the memory format. Good if you plan to scale to multi-user later.
+```
+User sends message
+       │
+       ▼
+┌──────────────────────┐
+│  Memory Retrieval    │ ← Direct SQL queries to SQLite
+│  (your custom code)  │    Score-based: recency + importance + topic
+└──────────┬───────────┘
+           ▼
+┌──────────────────────┐
+│  Build system prompt │ ← Inject memory block as static text
+│  (prompt_builder.py) │    into SYSTEM_PROMPT
+└──────────┬───────────┘
+           ▼
+┌──────────────────────┐
+│  LLM generates       │ ← No extra LLM calls for memory
+│  response             │    Memory is passive context
+└──────────┬───────────┘
+           ▼
+┌──────────────────────┐
+│  Post-response       │ ← Optional: 1 lightweight LLM call
+│  extraction          │    for fact/episode extraction
+│  (background task)   │    (can use free Groq model)
+└──────────────────────┘
+```
 
-### Alternative B: Letta/MemGPT Pattern
+**Key trait**: Memory is managed by YOUR code. The LLM never decides what to remember — extraction is a deterministic background process. Memory is always in the system prompt, the LLM doesn't need to "search" for it.
 
-**What**: [Letta](https://github.com/NirDiamant/Agent_Memory_Techniques/blob/main/all_techniques/26_letta_memgpt_patterns/letta_memgpt_patterns.ipynb) gives the agent *tools to manage its own memory*. The LLM decides what to remember, forget, and recall.
+#### LangMem SDK — "Agent-Managed Memory via Tools"
 
-| Pros | Cons |
-|------|------|
-| Most natural-feeling memory | LLM calls for every memory operation (costly) |
-| Agent self-curates memory | Complex to debug |
-| "Infinite context" via archival retrieval | Requires careful prompt engineering |
-| State-of-the-art approach | Higher latency per message |
+```
+User sends message
+       │
+       ▼
+┌──────────────────────┐
+│  Agent decides:      │ ← LLM chooses to call memory tools
+│  "Should I remember  │    manage_memory or search_memory
+│   or search?"        │    as part of ReAct loop
+└──────────┬───────────┘
+           ▼
+┌──────────────────────┐
+│  Tool execution      │ ← manage_memory → store.put()
+│  (LangMem internals) │    search_memory → embedding similarity search
+│                      │    Uses LangGraph BaseStore
+└──────────┬───────────┘
+           ▼
+┌──────────────────────┐
+│  LLM generates       │ ← Memory retrieved via tools,
+│  response             │    injected as tool results
+└──────────┬───────────┘
+           ▼
+┌──────────────────────┐
+│  Agent decides:      │ ← LLM may call manage_memory again
+│  "Should I save      │    to save new facts it learned
+│   something?"        │    (another LLM round-trip)
+└──────────────────────┘
+```
 
-**When to choose this**: If you want the most sophisticated, research-grade memory system and are willing to accept higher complexity and cost.
+**Key trait**: Memory is managed by the LLM itself via tool calls. The agent decides what to remember and when to search. Memory is retrieved on-demand via semantic search (embeddings).
 
-### Alternative C: Simple JSON + LLM Summarization
+---
 
-**What**: Skip the database entirely. Store a single JSON file with user profile, and use LLM to maintain a running summary.
+### 7.2 Head-to-Head Comparison
 
-| Pros | Cons |
-|------|------|
-| Dead simple to implement | No structured querying |
-| Zero dependencies | Hard to manage at scale |
-| Good for MVP | No episode tracking, no topic search |
+#### A. Storage & Persistence
 
-**When to choose this**: If you want to prototype memory in 1-2 hours and refine later.
+| Dimension | Custom SQLite | LangMem SDK |
+|-----------|--------------|-------------|
+| **Storage backend** | SQLite file (`lachesis.db`) | LangGraph `BaseStore` |
+| **Survives restart?** | ✅ Yes — it's a file on disk | ⚠️ `InMemoryStore` = **NO** (lost on restart!) |
+| **Persistent option** | Built-in | Requires `PostgresStore` → **must run Postgres** |
+| **Backup** | Copy the `.db` file | `pg_dump` (if Postgres) or lose everything |
+| **Multi-user ready** | Yes (via `user_id`) | Yes (via namespaces) |
 
-### ❓ Decision Point
+> **⚠️ Critical finding**: LangMem's `InMemoryStore` does NOT persist across restarts.
+> For a companion that remembers you, you'd need `PostgresStore` — which means
+> **LangMem forces you into Postgres**, the very thing we chose SQLite to avoid.
 
-| Approach | Complexity | Control | Feel | Recommended For |
-|----------|-----------|---------|------|-----------------|
-| **Custom SQLite (recommended)** | Medium | Full | Good | Personal projects, full control |
-| LangMem SDK | Low-Medium | Medium | Good | LangChain projects, fast shipping |
-| Letta/MemGPT | High | High | Best | Research, premium feel |
-| Simple JSON | Low | Low | OK | Quick prototype |
+**Winner**: Custom SQLite — persistence without infrastructure.
+
+#### B. Memory Extraction (How memories are created)
+
+| Dimension | Custom SQLite | LangMem SDK |
+|-----------|--------------|-------------|
+| **Who decides what to remember?** | Your code (deterministic) | The LLM (via `manage_memory` tool call) |
+| **When does extraction happen?** | Post-response, background | During the agent loop (tool call round-trip) |
+| **Cost per extraction** | 1 lightweight LLM call (can use free Groq) | 1+ agent tool calls (full model, more tokens) |
+| **Reliability** | High — you control the prompt and schema | Medium — LLM may forget to call the tool |
+| **Schema control** | Full — structured categories, confidence, emotion tags | Limited — flat `{"content": "..."}` items |
+| **Episodic memory structure** | Custom: summary + emotion_tag + importance + topics | Generic: just text content in the item |
+| **Semantic memory structure** | Custom: category + key_fact + confidence + source | Generic: just text content in the item |
+
+> **Key insight**: With LangMem, if the LLM forgets to call `manage_memory` during a conversation,
+> that memory is **permanently lost**. With Custom SQLite, your code always runs extraction —
+> it's deterministic, not dependent on LLM judgment.
+
+**Winner**: Custom SQLite — deterministic extraction with structured data.
+
+#### C. Memory Retrieval (How memories are found)
+
+| Dimension | Custom SQLite | LangMem SDK |
+|-----------|--------------|-------------|
+| **How retrieval works** | SQL queries + custom scoring function | Embedding-based semantic search |
+| **Requires embeddings API?** | ❌ No | ✅ Yes (e.g., `openai:text-embedding-3-small`) |
+| **Embedding cost** | $0 | ~$0.02/1K memories/month (small but recurring) |
+| **Relevance scoring** | Your formula: `0.3*recency + 0.4*importance + 0.3*topic` | Cosine similarity of embeddings |
+| **Can filter by category?** | ✅ `WHERE category = 'preference'` | ⚠️ Only via namespace tricks |
+| **Can filter by emotion?** | ✅ `WHERE emotion_tag = 'happy'` | ❌ Not built-in |
+| **Can sort by importance?** | ✅ `ORDER BY importance DESC` | ❌ No importance concept |
+| **Always in context?** | ✅ Injected into every system prompt | ⚠️ Only if agent calls `search_memory` |
+| **Latency** | ~1-5ms (local SQLite) | ~50-200ms (embedding API call) |
+
+> **Key insight**: LangMem retrieval is *semantic* (finds conceptually similar things) but lacks
+> the *structural* filters you need for roleplay ("show me all happy episodes" or "what are the
+> user's preferences?"). Custom SQL gives you both semantic keyword matching AND structural filtering.
+> Also, the agent must *choose* to search — if it doesn't call `search_memory`, it has no memories.
+
+**Winner**: Custom SQLite — faster, structured, and always available (not dependent on agent choosing to search).
+
+#### D. Integration with Current Codebase
+
+| Dimension | Custom SQLite | LangMem SDK |
+|-----------|--------------|-------------|
+| **Changes to existing code** | New module, inject into `SYSTEM_PROMPT` | Change agent architecture significantly |
+| **Fits current `stream_with_fallback`?** | ✅ Yes — memory is just prompt text | ⚠️ Must add memory tools to agent |
+| **Fits current `SYSTEM_PROMPT`?** | ✅ Append memory block | ⚠️ Memory comes via tool results, not prompt |
+| **Fits current LLM providers?** | ✅ Any provider (OpenRouter, Groq, etc.) | ⚠️ Need compatible ChatModel for tool calls |
+| **Fits free model usage?** | ✅ Extraction can use free Groq | ⚠️ Agent tool calls use main model (costly) |
+| **Dependency additions** | `sqlite3` (stdlib) only | `langmem` + `langgraph-store` + embedding provider |
+| **Lines of code changed** | ~200-300 (new module) | ~100 (but changes agent loop) |
+
+> **Current codebase context**: Lachesis uses `ChatOpenAI` from `langchain-openai` with a
+> custom fallback chain. The agent in `graph.py` uses `create_react_agent`. LangMem would
+> require adding `store=store` to the agent, adding memory tools to `ALL_TOOLS`, and ensuring
+> the LLM provider supports tool calling for memory operations.
+
+**Winner**: Custom SQLite — less invasive, works with existing architecture and free models.
+
+#### E. Maintenance & Memory Lifecycle
+
+| Dimension | Custom SQLite | LangMem SDK |
+|-----------|--------------|-------------|
+| **Memory decay** | ✅ Your formula: `importance * 0.95^days` | ❌ No built-in decay |
+| **Deduplication** | ✅ `UNIQUE(user_id, category, key_fact)` + merge logic | ⚠️ Agent may create duplicates |
+| **Consolidation** | ✅ Merge old episodes into summaries | ❌ No built-in consolidation |
+| **Session summaries** | ✅ Dedicated table + LLM generation | ❌ Not a concept in LangMem |
+| **Active context** | ✅ `active_context` table for "what's happening now" | ❌ Not a concept in LangMem |
+| **Relationship tracking** | ✅ Custom fields (closeness, trust, etc.) | ❌ Not built-in |
+| **Admin inspection** | ✅ SQL queries, easy debugging | ⚠️ Need to inspect LangGraph store |
+| **Manual correction** | ✅ `UPDATE semantic_memory SET ...` | ⚠️ Must go through agent or API |
+
+> **Key insight**: LangMem provides creation and search. It does NOT provide decay, consolidation,
+> deduplication, or structured maintenance. You'd still need to build all of that yourself — on top
+> of LangMem's abstractions. For a companion that needs months of coherent memory, maintenance
+> is the hard part, and LangMem doesn't solve it.
+
+**Winner**: Custom SQLite — full lifecycle control built into the schema.
+
+#### F. Developer Experience
+
+| Dimension | Custom SQLite | LangMem SDK |
+|-----------|--------------|-------------|
+| **Time to MVP** | ~3-5 days (full memory system) | ~1-2 days (basic remember/recall) |
+| **Time to production-quality** | ~2 weeks (with consolidation) | ~3+ weeks (must add maintenance yourself) |
+| **Debugging** | SQL queries, direct inspection | LangGraph store internals, tool call traces |
+| **Documentation quality** | Your code + this doc | [LangMem docs](https://langchain-ai.github.io/langmem/) (good but evolving) |
+| **Community support** | N/A (your code) | LangChain community, examples |
+| **Breaking changes risk** | None (your code) | Medium (LangMem is young, APIs may change) |
+| **Learning curve** | SQL + your architecture | LangMem API + LangGraph store concepts |
+
+**Winner**: Tie — Custom SQLite is more upfront work but less hidden complexity.
+
+---
+
+### 7.3 The Verdict
+
+| Category | Custom SQLite | LangMem SDK |
+|----------|:------------:|:-----------:|
+| **Storage & Persistence** | ✅ | ❌ (needs Postgres) |
+| **Memory Extraction** | ✅ | ⚠️ |
+| **Memory Retrieval** | ✅ | ⚠️ |
+| **Codebase Integration** | ✅ | ⚠️ |
+| **Maintenance Lifecycle** | ✅ | ❌ |
+| **Developer Experience** | ~ | ~ |
+| **Cost (money)** | ✅ ($0 with free models) | ⚠️ (embedding API costs) |
+| **Cost (latency)** | ✅ (~5ms SQLite) | ❌ (~100ms+ embedding calls) |
+
+### Recommendation: **Custom SQLite**
+
+For Lachesis specifically, LangMem solves a problem you don't have (generic memory for generic agents) while creating problems you don't want (Postgres dependency, embedding costs, no decay, no structured categories). The custom approach gives you exactly the roleplay-specific memory system you need with zero infrastructure.
+
+### When LangMem WOULD Be the Right Choice
+
+- You're building a **multi-user SaaS product** and need battle-tested memory infrastructure
+- You already run **Postgres** for other parts of the app
+- You want **embedding-based semantic search** across thousands of users' memories
+- You're building a **generic agent framework**, not a specialized companion
+- Your team is already deeply invested in the **LangGraph ecosystem**
+
+### 7.4 Other Alternatives (Brief)
+
+| Approach | One-Line Summary | When to Use |
+|----------|-----------------|-------------|
+| **Letta/MemGPT** | Agent self-edits its own memory blocks via tool calls | Research-grade, premium feel, high cost |
+| **Simple JSON** | Single JSON file + LLM summarization | 1-hour prototype, refine later |
+| **Mem0** | Managed memory API (cloud service) | Don't want to manage storage at all |
+| **Zep** | Temporal knowledge graph for long-term memory | Need time-aware relationship tracking |
 
 ---
 

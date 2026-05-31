@@ -13,6 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.websocket import SessionState, handle_audio_chat, handle_text_chat
 from app.characters import CHARACTERS
+from app.memory import init_db, shutdown_db, finalize_session
 
 if TYPE_CHECKING:
     from app.stt.whisper_engine import WhisperEngine
@@ -64,16 +65,21 @@ def get_tts_engine() -> TTSEngine:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Application lifespan — startup and shutdown hooks."""
+    # Initialize memory database
+    init_db()
     logger.info(
-        "Lachesis AI starting up — %d characters loaded, STT/TTS lazy-load",
+        "Lachesis AI starting up — %d characters loaded, memory DB initialized, STT/TTS lazy-load",
         len(CHARACTERS),
     )
     yield
+    # Shutdown
     global _stt_engine, _tts_engine
     if _tts_engine is not None:
         await _tts_engine.close()
     _stt_engine = None
     _tts_engine = None
+    shutdown_db()
+    logger.info("Lachesis AI shut down — memory DB closed")
 
 
 app = FastAPI(title="Lachesis AI", version="0.2.0", lifespan=lifespan)
@@ -161,5 +167,10 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 })
     except WebSocketDisconnect:
         logger.info("WebSocket client disconnected [%s]", session.character.id)
+        # Generate session summary and finalize memory
+        try:
+            await finalize_session(session.session_id, session.user_id)
+        except Exception as e:
+            logger.warning("Failed to finalize session %s: %s", session.session_id[:8], e)
     except Exception as e:
         logger.error("WebSocket error: %s", e, exc_info=True)

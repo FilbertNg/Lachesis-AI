@@ -161,6 +161,7 @@ class TTSEngine:
         style: str | None = None,
         sdp_ratio: float = 0.2,
         length: float = 1.0,
+        style_weight: float = 1.0,
     ) -> bytes:
         """Synthesize Japanese text to WAV audio bytes.
 
@@ -170,6 +171,7 @@ class TTSEngine:
             style: Override style name. If None, derived from emotion.
             sdp_ratio: SDP ratio (0.0-1.0). Higher = more expressive, less stable.
             length: Speech length/speed multiplier. 1.0 = normal speed.
+            style_weight: Style intensity multiplier. 0.5=subtle, 1.0=normal, 2.0=exaggerated.
 
         Returns:
             WAV audio bytes.
@@ -188,6 +190,7 @@ class TTSEngine:
             "style": style_name,
             "sdp_ratio": sdp_ratio,
             "length": length,
+            "style_weight": style_weight,
             "language": "JP",
         }
 
@@ -226,6 +229,9 @@ class TTSEngine:
         text: str,
         context: str,  # noqa: ARG002 — reserved for future prosody tuning
         emotion: str = "neutral",
+        sdp_ratio: float = 0.2,
+        length: float = 1.0,
+        style_weight: float = 1.0,
     ) -> bytes:
         """Synthesize text with growing context for better prosody.
 
@@ -236,13 +242,19 @@ class TTSEngine:
             text: Current sentence Japanese text to synthesize.
             context: All previous sentences joined (for prosody context).
             emotion: Emotion tag for style control.
+            sdp_ratio: SDP ratio (0.0-1.0). Higher = more expressive.
+            length: Speech speed multiplier. 1.0 = normal.
+            style_weight: Style intensity multiplier. 1.0 = normal.
 
         Returns:
             WAV audio bytes.
         """
         # For now, just synthesize the current sentence.
         # Future: could use context to adjust prosody/pitch.
-        return await self.synthesize(text, emotion=emotion)
+        return await self.synthesize(
+            text, emotion=emotion,
+            sdp_ratio=sdp_ratio, length=length, style_weight=style_weight,
+        )
 
     async def close(self) -> None:
         """Close the HTTP client."""

@@ -1,0 +1,359 @@
+"""Memory store — CRUD operations for all memory tables.
+
+Provides a high-level API for reading and writing memories.
+All operations go through the MemoryDatabase singleton.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+from datetime import datetime, timezone
+from typing import Any
+
+from app.memory.database import get_db
+from app.memory.models import (
+    ActiveContext,
+    ConversationMessage,
+    EpisodicMemory,
+    SemanticFact,
+    SessionSummary,
+)
+
+logger = logging.getLogger(__name__)
+
+DEFAULT_USER_ID = 1
+
+
+def _now() -> str:
+    """Current UTC timestamp as ISO-8601 string."""
+    return datetime.now(timezone.utc).isoformat()
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Conversation Log
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def log_message(
+    session_id: str,
+    role: str,
+    content: str,
+    emotion: str | None = None,
+    user_id: int = DEFAULT_USER_ID,
+) -> int:
+    """Log a single message to the conversation log.
+
+    Returns the inserted row ID.
+    """
+    db = get_db()
+    cur = db.execute(
+        """INSERT INTO conversation_log (user_id, session_id, role, content, emotion)
+           VALUES (?, ?, ?, ?, ?)""",
+        (user_id, session_id, role, content, emotion),
+    )
+    db.commit()
+    return cur.lastrowid  # type: ignore[return-value]
+
+
+def get_recent_messages(
+    session_id: str,
+    limit: int = 20,
+    user_id: int = DEFAULT_USER_ID,
+) -> list[ConversationMessage]:
+    """Get the most recent messages from a session."""
+    db = get_db()
+    rows = db.query_all(
+        """SELECT id, user_id, session_id, role, content, emotion, created_at
+           FROM conversation_log
+           WHERE user_id = ? AND session_id = ?
+           ORDER BY created_at DESC
+           LIMIT ?""",
+        (user_id, session_id, limit),
+    )
+    # Return in chronological order (oldest first)
+    messages = []
+    for row in reversed(rows):
+        messages.append(ConversationMessage(
+            id=row["id"],
+            user_id=row["user_id"],
+            session_id=row["session_id"],
+            role=row["role"],
+            content=row["content"],
+            emotion=row["emotion"],
+            created_at=row["created_at"],
+        ))
+    return messages
+
+
+def get_session_message_count(
+    session_id: str,
+    user_id: int = DEFAULT_USER_ID,
+) -> int:
+    """Count messages in a session."""
+    db = get_db()
+    row = db.query_one(
+        """SELECT COUNT(*) as cnt FROM conversation_log
+           WHERE user_id = ? AND session_id = ?""",
+        (user_id, session_id),
+    )
+    return row["cnt"] if row else 0  # type: ignore[index]
+
+
+def get_session_first_message_time(
+    session_id: str,
+    user_id: int = DEFAULT_USER_ID,
+) -> str | None:
+    """Get the timestamp of the first message in a session."""
+    db = get_db()
+    row = db.query_one(
+        """SELECT created_at FROM conversation_log
+           WHERE user_id = ? AND session_id = ?
+           ORDER BY created_at ASC LIMIT 1""",
+        (user_id, session_id),
+    )
+    return row["created_at"] if row else None
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Semantic Memory
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def upsert_fact(
+    category: str,
+    key_fact: str,
+    confidence: float = 1.0,
+    source: str = "extracted",
+    user_id: int = DEFAULT_USER_ID,
+) -> int:
+    """Insert or update a semantic fact. Returns the row ID."""
+    db = get_db()
+    now = _now()
+    # Try update first
+    cur = db.execute(
+        """UPDATE semantic_memory
+           SET confidence = ?, source = ?, updated_at = ?
+           WHERE user_id = ? AND category = ? AND key_fact = ?""",
+        (confidence, source, now, user_id, category, key_fact),
+    )
+    if cur.rowcount == 0:
+        # Insert new
+        cur = db.execute(
+            """INSERT INTO semantic_memory (user_id, category, key_fact, confidence, source)
+               VALUES (?, ?, ?, ?, ?)""",
+            (user_id, category, key_fact, confidence, source),
+        )
+    db.commit()
+    return cur.lastrowid  # type: ignore[return-value]
+
+
+def get_all_facts(
+    user_id: int = DEFAULT_USER_ID,
+) -> list[SemanticFact]:
+    """Get all semantic facts for a user, grouped by category."""
+    db = get_db()
+    rows = db.query_all(
+        """SELECT id, user_id, category, key_fact, confidence, source, created_at, updated_at
+           FROM semantic_memory
+           WHERE user_id = ?
+           ORDER BY category, updated_at DESC""",
+        (user_id,),
+    )
+    return [
+        SemanticFact(
+            id=row["id"],
+            user_id=row["user_id"],
+            category=row["category"],
+            key_fact=row["key_fact"],
+            confidence=row["confidence"],
+            source=row["source"],
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+        )
+        for row in rows
+    ]
+
+
+def delete_fact(fact_id: int) -> None:
+    """Delete a semantic fact by ID."""
+    db = get_db()
+    db.execute("DELETE FROM semantic_memory WHERE id = ?", (fact_id,))
+    db.commit()
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Episodic Memory
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def add_episode(
+    summary: str,
+    emotion_tag: str = "neutral",
+    related_topics: list[str] | None = None,
+    session_id: str = "",
+    importance: float = 0.5,
+    user_id: int = DEFAULT_USER_ID,
+) -> int:
+    """Add an episodic memory. Returns the row ID."""
+    db = get_db()
+    topics_json = json.dumps(related_topics or [], ensure_ascii=False)
+    cur = db.execute(
+        """INSERT INTO episodic_memory (user_id, summary, emotion_tag, related_topics, session_id, importance)
+           VALUES (?, ?, ?, ?, ?, ?)""",
+        (user_id, summary, emotion_tag, topics_json, session_id, importance),
+    )
+    db.commit()
+    return cur.lastrowid  # type: ignore[return-value]
+
+
+def get_recent_episodes(
+    limit: int = 10,
+    min_importance: float = 0.3,
+    user_id: int = DEFAULT_USER_ID,
+) -> list[EpisodicMemory]:
+    """Get recent episodic memories, scored by importance and recency."""
+    db = get_db()
+    rows = db.query_all(
+        """SELECT id, user_id, summary, emotion_tag, related_topics,
+                  session_id, importance, accessed_at, created_at
+           FROM episodic_memory
+           WHERE user_id = ? AND importance >= ?
+           ORDER BY importance DESC, created_at DESC
+           LIMIT ?""",
+        (user_id, min_importance, limit),
+    )
+    return [
+        EpisodicMemory(
+            id=row["id"],
+            user_id=row["user_id"],
+            summary=row["summary"],
+            emotion_tag=row["emotion_tag"],
+            related_topics=json.loads(row["related_topics"]),
+            session_id=row["session_id"],
+            importance=row["importance"],
+            accessed_at=row["accessed_at"],
+            created_at=row["created_at"],
+        )
+        for row in rows
+    ]
+
+
+def touch_episode(episode_id: int) -> None:
+    """Mark an episode as recalled — refreshes accessed_at (rehearsal effect)."""
+    db = get_db()
+    db.execute(
+        "UPDATE episodic_memory SET accessed_at = ? WHERE id = ?",
+        (_now(), episode_id),
+    )
+    db.commit()
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Session Summary
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def save_session_summary(
+    session_id: str,
+    summary: str,
+    topics: list[str] | None = None,
+    sentiment: str = "neutral",
+    message_count: int = 0,
+    started_at: str = "",
+    user_id: int = DEFAULT_USER_ID,
+) -> int:
+    """Save a session summary. Returns the row ID."""
+    db = get_db()
+    topics_json = json.dumps(topics or [], ensure_ascii=False)
+    cur = db.execute(
+        """INSERT INTO session_summary
+               (user_id, session_id, summary, topics, sentiment, message_count, started_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)""",
+        (user_id, session_id, summary, topics_json, sentiment, message_count, started_at),
+    )
+    db.commit()
+    return cur.lastrowid  # type: ignore[return-value]
+
+
+def get_last_session_summary(
+    user_id: int = DEFAULT_USER_ID,
+) -> SessionSummary | None:
+    """Get the most recent session summary."""
+    db = get_db()
+    row = db.query_one(
+        """SELECT id, user_id, session_id, summary, topics, sentiment,
+                  message_count, started_at, ended_at
+           FROM session_summary
+           WHERE user_id = ?
+           ORDER BY ended_at DESC
+           LIMIT 1""",
+        (user_id,),
+    )
+    if row is None:
+        return None
+    return SessionSummary(
+        id=row["id"],
+        user_id=row["user_id"],
+        session_id=row["session_id"],
+        summary=row["summary"],
+        topics=json.loads(row["topics"]),
+        sentiment=row["sentiment"],
+        message_count=row["message_count"],
+        started_at=row["started_at"],
+        ended_at=row["ended_at"],
+    )
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# Active Context
+# ═══════════════════════════════════════════════════════════════════════════
+
+
+def set_context(
+    context_key: str,
+    value: str,
+    user_id: int = DEFAULT_USER_ID,
+) -> None:
+    """Set or update an active context value."""
+    db = get_db()
+    db.execute(
+        """INSERT INTO active_context (user_id, context_key, value, updated_at)
+           VALUES (?, ?, ?, ?)
+           ON CONFLICT(user_id, context_key) DO UPDATE SET
+               value = excluded.value,
+               updated_at = excluded.updated_at""",
+        (user_id, context_key, value, _now()),
+    )
+    db.commit()
+
+
+def get_all_contexts(
+    user_id: int = DEFAULT_USER_ID,
+) -> list[ActiveContext]:
+    """Get all active context entries."""
+    db = get_db()
+    rows = db.query_all(
+        "SELECT id, user_id, context_key, value, updated_at FROM active_context WHERE user_id = ?",
+        (user_id,),
+    )
+    return [
+        ActiveContext(
+            id=row["id"],
+            user_id=row["user_id"],
+            context_key=row["context_key"],
+            value=row["value"],
+            updated_at=row["updated_at"],
+        )
+        for row in rows
+    ]
+
+
+def clear_context(context_key: str, user_id: int = DEFAULT_USER_ID) -> None:
+    """Remove a specific context entry."""
+    db = get_db()
+    db.execute(
+        "DELETE FROM active_context WHERE user_id = ? AND context_key = ?",
+        (user_id, context_key),
+    )
+    db.commit()

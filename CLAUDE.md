@@ -5,7 +5,7 @@
 > Keep under 200 lines. Record only what a new agent needs to be productive.
 > Remove stale info. Condense when sections grow. Update "Last updated" date.
 
-**Last updated**: 2026-05-31
+**Last updated**: 2026-06-01
 
 ## What Is This
 
@@ -34,6 +34,7 @@ cd frontend && npx tsc --noEmit                       # Type-check
 | Live2D | `pixi-live2d-display/cubism4` (PixiJS **v6**) | cubism4 only |
 | Voice input | Web Speech API | EN/JP/ID language selector |
 | Observability | Langfuse v4 | Core client → CallbackHandler |
+| Memory | SQLite (`data/lachesis.db`) | 4-layer: working, session summary, semantic, episodic |
 
 ## Characters
 
@@ -49,11 +50,13 @@ Default: `hana`. Switch via WebSocket `switch_character` message or `GET /charac
 
 ## Architecture
 
-- **Per-session state** — Each WebSocket connection has a `SessionState` with active character + conversation history (last 20 messages).
-- **Character prompt** — `build_system_prompt(character)` fills `PROMPT_TEMPLATE` from character JSON: background, traits, speaking style, emotional tendencies, relationship.
-- **Conversation memory** — `session.history` stores `{role, content}` pairs, passed to LLM on each request. Cleared on `clear_history` message.
+- **Per-session state** — Each WebSocket connection has a `SessionState` with active character + conversation history (last 20 messages) + unique `session_id` for memory logging.
+- **Persistent memory** — 4-layer system via SQLite (`backend/data/lachesis.db`): working (recent messages), session summaries (LLM-generated on disconnect), semantic facts (rule-based extraction from user messages), episodic memories (keyword-triggered emotional moments). Injected into system prompt as memory block.
+- **Character prompt** — `build_system_prompt(character)` fills `PROMPT_TEMPLATE` from character JSON. Memory block appended separately in `handle_text_chat`.
+- **Conversation memory** — `session.history` stores `{role, content}` pairs for in-session context. Also logged to `conversation_log` table for persistence.
 - **Voice input** — Web Speech API with EN/JP/ID language selector. **Appends** to chatbox (doesn't overwrite typed text).
-- **TTS per-character** — Each character JSON has `tts.model_name`, `tts.sdp_ratio`, `tts.length`, `tts.style_weight`. Router uses character-specific settings.
+- **TTS per-character** — Each character JSON has `tts.model_name`, `tts.sdp_ratio`, `tts.length`, `tts.style_weight`. These are the **baselines** — emotion-based modulation adjusts them per-sentence.
+- **Emotion-modulated pacing** — `emotion_modulation.json` defines deltas (`length_add`, `sdp_add`, `style_mult`) per emotion. Applied on top of character baseline. LLM picks emotion; system derives pacing. E.g. Hana happy = `length 0.95→0.90, style 1.2→1.44`. Edit the JSON to tune — no code changes needed.
 - **Streaming sentence protocol** — `EMO:happy|JP:...|EN:...`, one per line.
 - **LLM fallback chain** — OpenRouter → Groq → Gemini → Ollama.
 
@@ -61,21 +64,32 @@ Default: `hana`. Switch via WebSocket `switch_character` message or `GET /charac
 
 ```
 backend/app/
-  main.py              # FastAPI entry, logging config, /characters endpoint
-  websocket.py          # WS handler with SessionState (character + memory)
+  main.py              # FastAPI entry, logging config, /characters endpoint, memory init
+  websocket.py          # WS handler with SessionState (character + memory + session_id)
   characters/
     __init__.py         # CharacterProfile class, loader, CHARACTERS dict
     yuki.json           # Gentle Scholar profile
     hana.json           # Sunny Chef profile
     ren.json            # Wandering Ronin profile
+  memory/
+    __init__.py         # Public API: init_db, log_message, extract_facts, etc.
+    database.py         # SQLite connection, schema, singleton get_db()
+    models.py           # Dataclasses: SemanticFact, EpisodicMemory, etc.
+    store.py            # CRUD operations for all memory tables
+    prompt_builder.py   # Assembles memory block for system prompt injection
+    extractor.py        # Rule-based fact extraction + episode detection
   llm/
     prompt.py           # PROMPT_TEMPLATE + build_system_prompt()
     provider.py         # LLM routing with fallback
     parser.py           # Parses EMO:...|JP:...|EN:...
   tts/bert_vits.py      # TTS client, model_name-based, style fallback
-  pipeline/sentence_router.py # Dispatches sentences to TTS + WebSocket
+  tts/emotion_modulation.py # Loads JSON deltas, applies + clamps per emotion
+  tts/emotion_modulation.json # Editable delta table (length_add, sdp_add, style_mult)
+  pipeline/sentence_router.py # Dispatches sentences to TTS + WebSocket with modulation
   agent/graph.py        # LangGraph agent, accepts conversation_history
   observability/__init__.py # Langfuse: core client registered first
+backend/data/
+  lachesis.db           # SQLite memory database (auto-created)
 
 frontend/src/
   App.tsx               # Main layout, character state, language selector
@@ -94,6 +108,8 @@ frontend/src/
 - **Langfuse v4 init** — Must `Langfuse()` first to register, then `CallbackHandler()` with NO public_key.
 - **Backend logging** — `logging.basicConfig(level=INFO)` in main.py. Third-party loggers set to WARNING.
 - **Character prompt template** — `{{variable}}` placeholders filled by string replace. Keep template in sync with CharacterProfile properties.
+- **Memory DB location** — `backend/data/lachesis.db`. Auto-created on first run. To reset: delete the file.
+- **Memory injection** — Memory block appended to system prompt in `handle_text_chat`, NOT in `build_system_prompt`. Facts extracted from user messages via regex patterns in `extractor.py`.
 
 ## Current LLM Models (2026-05-31)
 
@@ -106,8 +122,13 @@ frontend/src/
 - `docs/implementation_plan0.md` — Implementation plan
 - `docs/tts_docker_finding.md` — TTS Docker optimization
 - `docs/tts_options.md` — TTS API reference: all models, styles, parameters
+- `docs/memory_plan.md` — Memory architecture plan, schema, lifecycle, trade-off analysis
+- `docs/pacing_plan.md` — TTS emotion-modulated pacing design + rationale
+- `docs/live2d_avatar.plan.md` — Live2D avatar integration plan
 
 ## Change Log
 
+- **2026-06-01**: Emotion-modulated TTS pacing — `emotion_modulation.json` delta table applied on top of character baseline params per-sentence. `style_weight` added to TTS API call. Character TTS params now actually threaded through (were dead config before). Files: `tts/emotion_modulation.py` + `.json`, updated `bert_vits.py`, `sentence_router.py`, `websocket.py`.
+- **2026-06-01**: Persistent memory system Phase 1 — SQLite database with 4-layer memory (working, session summary, semantic facts, episodic), rule-based fact extraction from user messages, episode detection for emotional moments, session summary generation on disconnect, memory block injection into system prompt. Files: `backend/app/memory/` (6 new modules), modified `websocket.py` + `main.py`.
 - **2026-05-31**: Multi-character system (3 characters, JSON profiles, prompt template, frontend selector), conversation memory (session-based, 20 messages), speech recognition append mode, fixed TTS 422 (model_name, /models/info, style fallback), fixed Langfuse auth (init core client first), structured backend logging, TTS options docs.
 - **2026-05-31 (earlier)**: Cubism Core, cubism4 imports, TTS endpoint, CUDA DLLs, LLM switch to gpt-oss-120b, Web Speech API.
