@@ -13,7 +13,11 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.websocket import SessionState, handle_audio_chat, handle_text_chat
 from app.characters import CHARACTERS
-from app.memory import init_db, shutdown_db, finalize_session
+from app.memory import (
+    init_db, shutdown_db, finalize_session,
+    create_conversation, list_conversations, get_conversation,
+    get_conversation_messages, delete_conversation, update_conversation_count,
+)
 
 if TYPE_CHECKING:
     from app.stt.whisper_engine import WhisperEngine
@@ -104,6 +108,94 @@ async def list_characters() -> list[dict]:
     return [char.to_api_dict() for char in CHARACTERS.values()]
 
 
+# ── TTS Pacing Settings ─────────────────────────────────────────────────────
+
+
+@app.get("/tts/pacing")
+async def get_tts_pacing() -> dict:
+    """Return current emotion modulation deltas."""
+    from app.tts.emotion_modulation import _load_deltas
+    deltas = _load_deltas()
+    return {
+        emotion: {
+            "description": d.description,
+            "length_add": d.length_add,
+            "sdp_add": d.sdp_add,
+            "style_mult": d.style_mult,
+        }
+        for emotion, d in deltas.items()
+    }
+
+
+@app.put("/tts/pacing")
+async def update_tts_pacing(settings: dict[str, dict]) -> dict:
+    """Update emotion modulation deltas and hot-reload.
+
+    Accepts a dict keyed by emotion name, each with
+    ``length_add``, ``sdp_add``, ``style_mult``.
+    Writes to ``emotion_modulation.json`` and reloads.
+    """
+    import json
+    from app.tts.emotion_modulation import reload_deltas, _JSON_PATH
+
+    # Read existing JSON to preserve _comment fields
+    try:
+        existing = json.loads(_JSON_PATH.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        existing = {}
+
+    # Merge updates — only touch known keys
+    for emotion, vals in settings.items():
+        if not isinstance(vals, dict):
+            continue
+        if emotion not in existing or not isinstance(existing.get(emotion), dict):
+            existing[emotion] = {"description": ""}
+        existing[emotion]["length_add"] = float(vals.get("length_add", 0.0))
+        existing[emotion]["sdp_add"] = float(vals.get("sdp_add", 0.0))
+        existing[emotion]["style_mult"] = float(vals.get("style_mult", 1.0))
+        if "description" in vals:
+            existing[emotion]["description"] = vals["description"]
+
+    _JSON_PATH.write_text(json.dumps(existing, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    logger.info("TTS pacing settings updated — reloading deltas")
+
+    # Hot-reload
+    deltas = reload_deltas()
+    return {
+        "status": "saved",
+        "emotions": list(deltas.keys()),
+    }
+
+
+# ── Conversation REST endpoints ─────────────────────────────────────────────
+
+
+@app.get("/conversations")
+async def api_list_conversations() -> list[dict]:
+    """List all conversations, newest first."""
+    return list_conversations()
+
+
+@app.get("/conversations/{conversation_id}")
+async def api_get_conversation(conversation_id: str) -> dict | None:
+    """Get a conversation with its messages."""
+    conv = get_conversation(conversation_id)
+    if conv is None:
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=404, content={"detail": "Conversation not found"})
+    return conv
+
+
+@app.delete("/conversations/{conversation_id}")
+async def api_delete_conversation(conversation_id: str) -> dict:
+    """Delete a conversation and all its messages."""
+    deleted = delete_conversation(conversation_id)
+    if not deleted:
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=404, content={"detail": "Conversation not found"})
+    return {"status": "deleted", "id": conversation_id}
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket) -> None:
     """WebSocket endpoint for real-time text/audio chat with TTS and character switching."""
@@ -112,7 +204,16 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     # Per-session state: character + conversation memory
     session = SessionState()
 
-    logger.info("WebSocket client connected (default character: %s)", session.character.name)
+    # Create a new conversation record in DB
+    conv = create_conversation(session.session_id, session.character.id, session.user_id)
+    await websocket.send_json({
+        "type": "conversation_created",
+        "conversation_id": conv["id"],
+        "display_name": conv["display_name"],
+    })
+
+    logger.info("WebSocket client connected (default character: %s, conversation: %s)",
+                session.character.name, conv["display_name"])
     try:
         while True:
             data = await websocket.receive_json()
@@ -159,6 +260,61 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 logger.info("Conversation history cleared")
                 await websocket.send_json({"type": "history_cleared"})
 
+            elif msg_type == "new_conversation":
+                # Save current conversation count before switching
+                update_conversation_count(session.session_id, session.user_id)
+                # Create fresh session state
+                old_char_id = session.character.id
+                session.history.clear()
+                session.session_id = __import__("uuid").uuid4().hex[:16]
+                # Restore character (stay on same character)
+                session.character = CHARACTERS.get(old_char_id, CHARACTERS["hana"])
+                # Create new conversation record
+                conv = create_conversation(session.session_id, session.character.id, session.user_id)
+                await websocket.send_json({
+                    "type": "conversation_created",
+                    "conversation_id": conv["id"],
+                    "display_name": conv["display_name"],
+                })
+                logger.info("New conversation: %s", conv["display_name"])
+
+            elif msg_type == "load_conversation":
+                conversation_id = data.get("conversation_id", "")
+                conv_data = get_conversation(conversation_id, session.user_id)
+                if conv_data is None:
+                    await websocket.send_json({
+                        "type": "error",
+                        "message": f"Conversation not found: {conversation_id}",
+                    })
+                    continue
+                # Save current conversation count
+                update_conversation_count(session.session_id, session.user_id)
+                # Switch to loaded conversation
+                session.session_id = conversation_id
+                session.history.clear()
+                # Switch character if different
+                conv_char_id = conv_data["character_id"]
+                if conv_char_id in CHARACTERS and conv_char_id != session.character.id:
+                    session.character = CHARACTERS[conv_char_id]
+                    await websocket.send_json({
+                        "type": "character_changed",
+                        "character": session.character.to_api_dict(),
+                    })
+                # Load messages into session history
+                messages = conv_data.get("messages", [])
+                for msg in messages[-20:]:
+                    session.history.append({"role": msg["role"], "content": msg["content"]})
+                # Send loaded messages to frontend
+                await websocket.send_json({
+                    "type": "conversation_loaded",
+                    "conversation_id": conversation_id,
+                    "display_name": conv_data["display_name"],
+                    "character_id": conv_data["character_id"],
+                    "messages": messages,
+                })
+                logger.info("Loaded conversation: %s (%d messages)",
+                            conv_data["display_name"], len(messages))
+
             else:
                 logger.warning("Unknown message type: %s", msg_type)
                 await websocket.send_json({
@@ -167,8 +323,9 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 })
     except WebSocketDisconnect:
         logger.info("WebSocket client disconnected [%s]", session.character.id)
-        # Generate session summary and finalize memory
+        # Update conversation message count and generate session summary
         try:
+            update_conversation_count(session.session_id, session.user_id)
             await finalize_session(session.session_id, session.user_id)
         except Exception as e:
             logger.warning("Failed to finalize session %s: %s", session.session_id[:8], e)

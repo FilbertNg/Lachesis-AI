@@ -4,6 +4,7 @@
 > Determine whether to add, remove, edit, condense, or leave unchanged.
 > Keep under 200 lines. Record only what a new agent needs to be productive.
 > Remove stale info. Condense when sections grow. Update "Last updated" date.
+> Always commit after doing your work. Use best practices for commit messages, for example: "feat(memory): add semantic memory system"
 
 **Last updated**: 2026-06-01
 
@@ -56,7 +57,7 @@ Default: `hana`. Switch via WebSocket `switch_character` message or `GET /charac
 - **Conversation memory** — `session.history` stores `{role, content}` pairs for in-session context. Also logged to `conversation_log` table for persistence.
 - **Voice input** — Web Speech API with EN/JP/ID language selector. **Appends** to chatbox (doesn't overwrite typed text).
 - **TTS per-character** — Each character JSON has `tts.model_name`, `tts.sdp_ratio`, `tts.length`, `tts.style_weight`. These are the **baselines** — emotion-based modulation adjusts them per-sentence.
-- **Emotion-modulated pacing** — `emotion_modulation.json` defines deltas (`length_add`, `sdp_add`, `style_mult`) per emotion. Applied on top of character baseline. LLM picks emotion; system derives pacing. E.g. Hana happy = `length 0.95→0.90, style 1.2→1.44`. Edit the JSON to tune — no code changes needed.
+- **Emotion-modulated pacing** — `emotion_modulation.json` defines deltas (`length_add`, `sdp_add`, `style_mult`) per emotion. Applied on top of character baseline. LLM picks emotion; system derives pacing. E.g. Hana happy = `length 0.95→0.90, style 1.2→1.44`. Edit the JSON to tune — or use the frontend settings panel (`GET/PUT /tts/pacing` REST endpoints with hot-reload).
 - **Streaming sentence protocol** — `EMO:happy|JP:...|EN:...`, one per line.
 - **LLM fallback chain** — OpenRouter → Groq → Gemini → Ollama.
 
@@ -94,8 +95,10 @@ backend/data/
 frontend/src/
   App.tsx               # Main layout, character state, language selector
   components/CharacterSelector.tsx # Character dropdown
+  components/TtsPacingPanel.tsx # Expandable voice pacing settings (sliders, save)
   components/TextInput.tsx  # Append mode for mic transcript
   hooks/useWebSocket.ts # WS with character switching + memory
+  hooks/usePacingSettings.ts # Fetch/save TTS pacing deltas via REST
   hooks/useSpeechRecognition.ts # Multi-language Web Speech API
   types.ts              # Message types including CharacterInfo
 ```
@@ -128,7 +131,7 @@ frontend/src/
 
 ## Change Log
 
-- **2026-06-01**: Emotion-modulated TTS pacing — `emotion_modulation.json` delta table applied on top of character baseline params per-sentence. `style_weight` added to TTS API call. Character TTS params now actually threaded through (were dead config before). Files: `tts/emotion_modulation.py` + `.json`, updated `bert_vits.py`, `sentence_router.py`, `websocket.py`.
+- **2026-06-01**: Emotion-modulated TTS pacing — `emotion_modulation.json` delta table applied on top of character baseline params per-sentence. `style_weight` added to TTS API call. Character TTS params now actually threaded through (were dead config before). Frontend settings panel with sliders + save. REST endpoints `GET/PUT /tts/pacing` with hot-reload. Files: `tts/emotion_modulation.py` + `.json`, updated `bert_vits.py`, `sentence_router.py`, `websocket.py`, `main.py`. Frontend: `TtsPacingPanel.tsx`, `usePacingSettings.ts`.
 - **2026-06-01**: Persistent memory system Phase 1 — SQLite database with 4-layer memory (working, session summary, semantic facts, episodic), rule-based fact extraction from user messages, episode detection for emotional moments, session summary generation on disconnect, memory block injection into system prompt. Files: `backend/app/memory/` (6 new modules), modified `websocket.py` + `main.py`.
 - **2026-05-31**: Multi-character system (3 characters, JSON profiles, prompt template, frontend selector), conversation memory (session-based, 20 messages), speech recognition append mode, fixed TTS 422 (model_name, /models/info, style fallback), fixed Langfuse auth (init core client first), structured backend logging, TTS options docs.
 - **2026-05-31 (earlier)**: Cubism Core, cubism4 imports, TTS endpoint, CUDA DLLs, LLM switch to gpt-oss-120b, Web Speech API.
