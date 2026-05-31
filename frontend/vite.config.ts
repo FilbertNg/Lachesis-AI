@@ -19,6 +19,15 @@ export default defineConfig(({ mode }) => {
         "/health": {
           target: `http://localhost:${backendPort}`,
         },
+        "/tts": {
+          target: `http://localhost:${backendPort}`,
+        },
+        "/characters": {
+          target: `http://localhost:${backendPort}`,
+        },
+        "/conversations": {
+          target: `http://localhost:${backendPort}`,
+        },
       },
     },
   };
