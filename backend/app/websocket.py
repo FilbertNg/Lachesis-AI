@@ -250,6 +250,8 @@ async def _handle_plain_llm_mode(
     """
     messages = [{"role": "system", "content": system_prompt}]
     messages.extend(session.get_messages())
+    # Add the current user message (not yet in session history)
+    messages.append({"role": "user", "content": user_message})
 
     async def _content_iter():
         async for chunk in stream_with_fallback(messages):

@@ -111,6 +111,16 @@ export interface HistoryClearedMessage {
   type: "history_cleared";
 }
 
+// ── Chat history (unified user + assistant messages) ──────────────────────
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;         // Raw text for user, EMO:...|JP:...|EN:... for assistant
+  emotion?: string;
+  japanese?: string;
+  english?: string;
+}
+
 // ── Conversation types ──────────────────────────────────────────────────────
 
 export interface ConversationInfo {

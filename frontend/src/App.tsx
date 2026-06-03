@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { useWebSocket } from "./hooks/useWebSocket";
 import { useSpeechRecognition } from "./hooks/useSpeechRecognition";
 import { TextInput } from "./components/TextInput";
-import { SubtitleOverlay } from "./components/SubtitleOverlay";
+import { ChatBox } from "./components/ChatBox";
 import { AudioPlayer } from "./components/AudioPlayer";
 import { Live2DCanvas } from "./components/Live2DCanvas";
 import { CharacterSelector } from "./components/CharacterSelector";
@@ -18,7 +18,7 @@ const VOICE_LANGUAGES = [
 
 export default function App() {
   const {
-    sentences,
+    chatHistory,
     isConnected,
     isStreaming,
     sendText,
@@ -40,13 +40,12 @@ export default function App() {
   // Amplitude for lip sync (used by Live2D)
   const [amplitude, setAmplitude] = useState(0);
 
-  // Agent mode toggle (enables tool calling for Spotify/Google Search)
+  // Agent mode toggle
   const [useAgent, setUseAgent] = useState(false);
 
-  // Voice input language (default: English)
+  // Voice input language
   const [voiceLang, setVoiceLang] = useState("en-US");
 
-  // Real-time speech recognition → text input
   const {
     transcript,
     isListening,
@@ -63,7 +62,6 @@ export default function App() {
     }
   }, [isListening, startListening, stopListening, voiceLang]);
 
-  // Clear transcript when user sends the message
   const handleSend = useCallback(
     (text: string) => {
       sendText(text, useAgent);
@@ -71,7 +69,6 @@ export default function App() {
     [sendText, useAgent],
   );
 
-  // Character's Live2D model URL (or default)
   const modelUrl = activeCharacter?.model_url || "/live2d/hiyori/haru_greeter_t03.model3.json";
   const charColor = activeCharacter?.color || "#7c3aed";
 
@@ -93,7 +90,9 @@ export default function App() {
         onClose={() => setSidebarOpen(false)}
       />
 
-      <div className="app">
+      {/* Main content area */}
+      <div className="main-content">
+        {/* Header */}
         <header className="app-header">
           <div className="header-left">
             <button
@@ -114,10 +113,10 @@ export default function App() {
           </div>
           <div className="status-bar">
             <span className={`status-dot ${isConnected ? "connected" : "disconnected"}`} />
-            <span>{isConnected ? "Connected" : "Disconnected"}</span>
+            <span>{isConnected ? "Online" : "Offline"}</span>
             {isStreaming && <span className="streaming-badge">Streaming...</span>}
             {currentEmotion && currentEmotion !== "neutral" && (
-              <span className="emotion-badge">Emotion: {currentEmotion}</span>
+              <span className="emotion-badge">{currentEmotion}</span>
             )}
             <CharacterSelector
               characters={characters}
@@ -128,7 +127,7 @@ export default function App() {
             <button
               className={`agent-toggle ${useAgent ? "active" : ""}`}
               onClick={() => setUseAgent(!useAgent)}
-              title={useAgent ? "Agent mode ON — tools enabled" : "Agent mode OFF — chat only"}
+              title={useAgent ? "Agent mode ON" : "Agent mode OFF"}
             >
               🛠 {useAgent ? "ON" : "OFF"}
             </button>
@@ -136,7 +135,7 @@ export default function App() {
           </div>
         </header>
 
-        {/* Conversation name display */}
+        {/* Conversation name bar */}
         {activeConversationName && (
           <div className="conversation-name-bar">
             <span className="conv-name-label">📝 {activeConversationName}</span>
@@ -151,55 +150,53 @@ export default function App() {
           </div>
         )}
 
-        <main className="app-main">
-          {/* Audio player (invisible — handles TTS audio playback) */}
-          <AudioPlayer audioChunk={audioChunk} onAmplitude={setAmplitude} />
-
-          {/* Live2D avatar area */}
-          <div className="avatar-area">
+        {/* Two-column layout: Live2D left, Chat right */}
+        <div className="split-layout">
+          {/* Left: Live2D avatar */}
+          <div className="avatar-panel">
+            <AudioPlayer audioChunk={audioChunk} onAmplitude={setAmplitude} />
             <Live2DCanvas
               modelUrl={modelUrl}
               emotion={currentEmotion}
               amplitude={amplitude}
             />
-          </div>
-
-          {/* Subtitle overlay */}
-          <SubtitleOverlay sentences={sentences} isStreaming={isStreaming} />
-
-          {/* Mic button + language selector */}
-          <div className="mic-area">
-            <div className="lang-selector">
-              {VOICE_LANGUAGES.map((lang) => (
-                <button
-                  key={lang.code}
-                  className={`lang-btn ${voiceLang === lang.code ? "active" : ""}`}
-                  onClick={() => setVoiceLang(lang.code)}
-                  title={lang.title}
-                  disabled={isListening}
-                >
-                  {lang.label}
-                </button>
-              ))}
+            {/* Mic controls under avatar */}
+            <div className="mic-area">
+              <div className="lang-selector">
+                {VOICE_LANGUAGES.map((lang) => (
+                  <button
+                    key={lang.code}
+                    className={`lang-btn ${voiceLang === lang.code ? "active" : ""}`}
+                    onClick={() => setVoiceLang(lang.code)}
+                    title={lang.title}
+                    disabled={isListening}
+                  >
+                    {lang.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                className={`mic-button ${isListening ? "recording" : ""}`}
+                onClick={handleMicToggle}
+                disabled={!speechAvailable || isStreaming}
+                title={isListening ? "Stop listening" : "Start voice input"}
+              >
+                {isListening ? "⏹" : "🎤"}
+              </button>
             </div>
-            <button
-              className={`mic-button ${isListening ? "recording" : ""}`}
-              onClick={handleMicToggle}
-              disabled={!speechAvailable || isStreaming}
-              title={isListening ? "Stop listening" : "Start voice input"}
-            >
-              {isListening ? "⏹" : "🎤"}
-            </button>
           </div>
 
-          {/* Text input — receives live transcript from mic */}
-          <TextInput
-            onSend={handleSend}
-            disabled={!isConnected}
-            externalValue={transcript}
-            isListening={isListening}
-          />
-        </main>
+          {/* Right: Chat box */}
+          <div className="chat-panel">
+            <ChatBox chatHistory={chatHistory} isStreaming={isStreaming} />
+            <TextInput
+              onSend={handleSend}
+              disabled={!isConnected}
+              externalValue={transcript}
+              isListening={isListening}
+            />
+          </div>
+        </div>
       </div>
     </div>
   );

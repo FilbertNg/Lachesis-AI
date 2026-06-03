@@ -1,12 +1,14 @@
 import { useRef, useEffect, useCallback, useState } from "react";
-import type { CharacterInfo, SentenceMessage, ServerMessage, ConversationInfo } from "../types";
+import type { CharacterInfo, SentenceMessage, ServerMessage, ConversationInfo, ChatMessage } from "../types";
 
 const backendPort = import.meta.env.VITE_BACKEND_PORT || "8000";
 const WS_URL = `ws://localhost:${backendPort}/ws`;
 const API_URL = `http://localhost:${backendPort}`;
 
 export interface UseWebSocketReturn {
-  /** All sentences received in the current response cycle. */
+  /** Full chat history (user + assistant messages). */
+  chatHistory: ChatMessage[];
+  /** Sentences from the current streaming response (for emotion/avatar). */
   sentences: SentenceMessage[];
   /** Whether the WebSocket is currently connected. */
   isConnected: boolean;
@@ -46,6 +48,7 @@ export interface UseWebSocketReturn {
 
 export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
   const wsRef = useRef<WebSocket | null>(null);
+  const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
   const [sentences, setSentences] = useState<SentenceMessage[]>([]);
   const [isConnected, setIsConnected] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
@@ -73,9 +76,7 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
     ws.onopen = () => {
       setIsConnected(true);
       console.log("[WS] Connected to", url);
-      // Request character list on connect
       ws.send(JSON.stringify({ type: "get_characters" }));
-      // Fetch conversation list
       fetchConversations();
     };
 
@@ -96,6 +97,17 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
         case "sentence":
           setCurrentEmotion(data.emotion);
           setSentences((prev) => [...prev, data]);
+          // Also add to chat history
+          setChatHistory((prev) => [
+            ...prev,
+            {
+              role: "assistant",
+              content: `EMO:${data.emotion}|JP:${data.japanese}|EN:${data.english}`,
+              emotion: data.emotion,
+              japanese: data.japanese,
+              english: data.english,
+            },
+          ]);
           break;
 
         case "emotion":
@@ -112,7 +124,6 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
 
         case "done":
           setIsStreaming(false);
-          // Refresh conversations list after each exchange
           fetchConversations();
           break;
 
@@ -123,14 +134,12 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
 
         case "characters_list":
           setCharacters(data.characters);
-          // Set active character from server state
           const active = data.characters.find((c) => c.id === data.active);
           if (active) setActiveCharacter(active);
           break;
 
         case "character_changed":
           setActiveCharacter(data.character);
-          // Clear subtitle overlay on character switch
           setSentences([]);
           setCurrentEmotion("neutral");
           setAudioChunk(null);
@@ -138,6 +147,7 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
           break;
 
         case "history_cleared":
+          setChatHistory([]);
           console.log("[WS] History cleared");
           break;
 
@@ -145,6 +155,7 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
           setActiveConversationId(data.conversation_id);
           setActiveConversationName(data.display_name);
           setSentences([]);
+          setChatHistory([]);
           setCurrentEmotion("neutral");
           setAudioChunk(null);
           console.log("[WS] New conversation:", data.display_name);
@@ -154,20 +165,39 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
         case "conversation_loaded":
           setActiveConversationId(data.conversation_id);
           setActiveConversationName(data.display_name);
-          // Convert loaded messages to sentence format for subtitle display
-          const loadedSentences: SentenceMessage[] = data.messages
-            .filter((m) => m.role === "assistant" && m.content)
-            .flatMap((m) => {
-              // Parse EMO:...|JP:...|EN:... lines from the content
-              const lines = m.content.split("\n").filter((l: string) => l.startsWith("EMO:"));
-              return lines.map((line: string) => {
+          // Rebuild chat history from loaded messages
+          const history: ChatMessage[] = [];
+          for (const msg of data.messages) {
+            if (msg.role === "user") {
+              history.push({ role: "user", content: msg.content });
+            } else if (msg.role === "assistant" && msg.content) {
+              // Parse EMO:...|JP:...|EN:... lines
+              const lines = msg.content.split("\n").filter((l: string) => l.startsWith("EMO:"));
+              for (const line of lines) {
                 const parts = line.split("|");
                 const emotion = parts[0]?.replace("EMO:", "") || "neutral";
                 const japanese = parts[1]?.replace("JP:", "") || "";
                 const english = parts[2]?.replace("EN:", "") || "";
-                return { type: "sentence" as const, emotion, japanese, english };
-              });
-            });
+                history.push({
+                  role: "assistant",
+                  content: line,
+                  emotion,
+                  japanese,
+                  english,
+                });
+              }
+            }
+          }
+          // Also rebuild sentences from loaded history for avatar/subtitle
+          const loadedSentences: SentenceMessage[] = history
+            .filter((m): m is ChatMessage & { japanese: string } => m.role === "assistant" && !!m.japanese)
+            .map((m) => ({
+              type: "sentence" as const,
+              emotion: m.emotion || "neutral",
+              japanese: m.japanese!,
+              english: m.english || "",
+            }));
+          setChatHistory(history);
           setSentences(loadedSentences);
           setCurrentEmotion("neutral");
           setAudioChunk(null);
@@ -186,7 +216,9 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
 
   const sendText = useCallback((text: string, useAgent: boolean = false) => {
     if (!text.trim()) return;
-    setSentences([]); // Clear previous response
+    // Add user message to chat history immediately
+    setChatHistory((prev) => [...prev, { role: "user", content: text }]);
+    setSentences([]);
     setCurrentEmotion("neutral");
     setLastTranscription(null);
     setAudioChunk(null);
@@ -215,6 +247,7 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
   }, []);
 
   return {
+    chatHistory,
     sentences,
     isConnected,
     isStreaming,

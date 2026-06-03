@@ -148,7 +148,7 @@ cd backend
 uv sync
 
 # Start the FastAPI server
-uv run uvicorn app.main:app --reload
+uv run python -m app.main
 ```
 
 ### 4. Start Frontend
