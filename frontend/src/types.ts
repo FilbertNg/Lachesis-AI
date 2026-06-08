@@ -121,6 +121,17 @@ export interface ChatMessage {
   english?: string;
 }
 
+// ── VRM Model types ──────────────────────────────────────────────────────────
+
+export interface VRMModelInfo {
+  /** Filename within /vrm/ directory (e.g. "hana_default.vrm"). */
+  file: string;
+  /** Human-readable display name. */
+  name: string;
+  /** Character IDs that use this as their default model. */
+  characters: string[];
+}
+
 // ── Conversation types ──────────────────────────────────────────────────────
 
 export interface ConversationInfo {

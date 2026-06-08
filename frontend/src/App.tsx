@@ -1,13 +1,15 @@
 import { useCallback, useState } from "react";
 import { useWebSocket } from "./hooks/useWebSocket";
 import { useSpeechRecognition } from "./hooks/useSpeechRecognition";
+import { useModels } from "./hooks/useModels";
 import { TextInput } from "./components/TextInput";
 import { ChatBox } from "./components/ChatBox";
 import { AudioPlayer } from "./components/AudioPlayer";
-import { Live2DCanvas } from "./components/Live2DCanvas";
+import { VRMCanvas } from "./components/VRMCanvas";
 import { CharacterSelector } from "./components/CharacterSelector";
 import { ConversationSidebar } from "./components/ConversationSidebar";
 import { TtsPacingPanel } from "./components/TtsPacingPanel";
+import { ModelSelector } from "./components/ModelSelector";
 
 /** Supported voice input languages with BCP-47 codes. */
 const VOICE_LANGUAGES = [
@@ -37,8 +39,37 @@ export default function App() {
   // Sidebar toggle state
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
-  // Amplitude for lip sync (used by Live2D)
+  // Amplitude for lip sync (used by VRM)
   const [amplitude, setAmplitude] = useState(0);
+
+  // VRM model URL — can be overridden by ModelSelector
+  const [modelUrl, setModelUrl] = useState<string>(
+    activeCharacter?.model_url || "/vrm/hana_default.vrm",
+  );
+
+  // Model management hook
+  const {
+    availableModels,
+    switching: modelSwitching,
+    error: modelError,
+    isDefaultModel,
+    getModelUrl,
+    getFileFromUrl,
+    setDefaultModel,
+  } = useModels(activeCharacter?.id ?? null, modelUrl);
+
+  // Update model URL when character changes (unless user has manually switched)
+  const [manualModelOverride, setManualModelOverride] = useState(false);
+  if (!manualModelOverride && activeCharacter?.model_url && modelUrl !== activeCharacter.model_url) {
+    setModelUrl(activeCharacter.model_url);
+  }
+
+  // Reset manual override when character switches
+  const [lastCharId, setLastCharId] = useState<string | null>(null);
+  if (activeCharacter?.id !== lastCharId) {
+    setLastCharId(activeCharacter?.id ?? null);
+    setManualModelOverride(false);
+  }
 
   // Agent mode toggle
   const [useAgent, setUseAgent] = useState(false);
@@ -69,7 +100,6 @@ export default function App() {
     [sendText, useAgent],
   );
 
-  const modelUrl = activeCharacter?.model_url || "/live2d/hiyori/haru_greeter_t03.model3.json";
   const charColor = activeCharacter?.color || "#7c3aed";
 
   return (
@@ -132,6 +162,19 @@ export default function App() {
               🛠 {useAgent ? "ON" : "OFF"}
             </button>
             <TtsPacingPanel />
+            <ModelSelector
+              models={availableModels}
+              activeCharacter={activeCharacter}
+              currentModelUrl={modelUrl}
+              isDefault={isDefaultModel}
+              switching={modelSwitching}
+              error={modelError}
+              onSelectModel={(url) => {
+                setModelUrl(url);
+                setManualModelOverride(true);
+              }}
+              onSetDefault={setDefaultModel}
+            />
           </div>
         </header>
 
@@ -150,12 +193,12 @@ export default function App() {
           </div>
         )}
 
-        {/* Two-column layout: Live2D left, Chat right */}
+        {/* Two-column layout: VRM avatar left, Chat right */}
         <div className="split-layout">
-          {/* Left: Live2D avatar */}
+          {/* Left: VRM avatar */}
           <div className="avatar-panel">
             <AudioPlayer audioChunk={audioChunk} onAmplitude={setAmplitude} />
-            <Live2DCanvas
+            <VRMCanvas
               modelUrl={modelUrl}
               emotion={currentEmotion}
               amplitude={amplitude}

@@ -1,0 +1,335 @@
+/**
+ * VRMCanvas — Three.js + @pixiv/three-vrm avatar renderer.
+ *
+ * Replaces Live2DCanvas.tsx. Uses the same useRef + useEffect imperative
+ * pattern for managing the Three.js renderer, scene, camera, and VRM model.
+ *
+ * Handles:
+ *   - Scene setup (renderer, camera, lights)
+ *   - VRM model loading with progress tracking
+ *   - Emotion expression updates
+ *   - Amplitude-based lip sync
+ *   - Programmatic idle animation + auto-blink
+ *   - Responsive canvas resizing
+ *   - Proper cleanup / disposal on unmount or model switch
+ */
+import { useEffect, useRef, useState } from "react";
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
+import type { VRM } from "@pixiv/three-vrm";
+import {
+  applyEmotion,
+  resetEmotionCache,
+  updateLipSync,
+  resetLipSync,
+  updateIdleAnimation,
+  startAutoBlink,
+  stopAutoBlink,
+} from "../lib/vrm";
+
+interface VRMCanvasProps {
+  /** URL of the .vrm file (relative to public/, e.g. "/vrm/hana_default.vrm"). */
+  modelUrl: string;
+  /** Current emotion string from the backend (e.g. "happy", "sad"). */
+  emotion: string;
+  /** Audio amplitude 0–1 from AudioPlayer, used for lip sync. */
+  amplitude: number;
+}
+
+/**
+ * Renders a VRM avatar inside a responsive Three.js canvas.
+ */
+export function VRMCanvas({ modelUrl, emotion, amplitude }: VRMCanvasProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const clockRef = useRef<THREE.Clock | null>(null);
+  const vrmRef = useRef<VRM | null>(null);
+  const animFrameIdRef = useRef<number>(0);
+  const amplitudeRef = useRef(amplitude);
+
+  const [loadError, setLoadError] = useState(false);
+  const [loadProgress, setLoadProgress] = useState(0);
+
+  // Keep amplitude ref fresh without re-creating the render loop
+  amplitudeRef.current = amplitude;
+
+  // ── Scene setup + Model loading ─────────────────────────────────────────
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    let destroyed = false;
+
+    const init = async () => {
+      try {
+        // --- Renderer ---
+        const renderer = new THREE.WebGLRenderer({
+          antialias: true,
+          alpha: true,
+        });
+        renderer.setPixelRatio(window.devicePixelRatio);
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.setClearColor(0x000000, 0);
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.0;
+
+        if (destroyed) {
+          renderer.dispose();
+          return;
+        }
+
+        container.appendChild(renderer.domElement);
+        rendererRef.current = renderer;
+
+        // --- Scene ---
+        const scene = new THREE.Scene();
+        sceneRef.current = scene;
+
+        // --- Camera ---
+        const aspect = container.clientWidth / container.clientHeight;
+        const camera = new THREE.PerspectiveCamera(30, aspect, 0.1, 20);
+        camera.position.set(0, 1.2, 3.5);
+        camera.lookAt(0, 0.9, 0);
+        cameraRef.current = camera;
+
+        // --- Lights ---
+        const dirLight = new THREE.DirectionalLight(0xffffff, Math.PI);
+        dirLight.position.set(1, 1, 1).normalize();
+        scene.add(dirLight);
+
+        const ambLight = new THREE.AmbientLight(0xffffff, 0.4);
+        scene.add(ambLight);
+
+        // --- Load VRM ---
+        const loader = new GLTFLoader();
+        loader.register((parser) => new VRMLoaderPlugin(parser));
+
+        setLoadProgress(0);
+
+        const gltf = await new Promise<any>((resolve, reject) => {
+          loader.load(
+            modelUrl,
+            resolve,
+            (progress) => {
+              if (progress.total > 0) {
+                setLoadProgress(
+                  Math.round((progress.loaded / progress.total) * 100),
+                );
+              }
+            },
+            reject,
+          );
+        });
+
+        if (destroyed) {
+          renderer.dispose();
+          return;
+        }
+
+        const vrm: VRM = gltf.userData.vrm;
+        if (!vrm) {
+          throw new Error("Loaded file does not contain VRM data");
+        }
+
+        // Optimize
+        VRMUtils.removeUnnecessaryVertices(gltf.scene);
+        VRMUtils.combineSkeletons(gltf.scene);
+        VRMUtils.combineMorphs(vrm);
+
+        // Disable frustum culling (required for skinned meshes)
+        vrm.scene.traverse((obj) => {
+          obj.frustumCulled = false;
+        });
+
+        // Initialize spring bones
+        vrm.springBoneManager?.reset();
+
+        // Add to scene
+        scene.add(vrm.scene);
+        vrmRef.current = vrm;
+
+        // --- Clock + Render loop ---
+        const clock = new THREE.Clock();
+        clockRef.current = clock;
+        clock.start();
+
+        const animate = () => {
+          if (destroyed) return;
+          animFrameIdRef.current = requestAnimationFrame(animate);
+
+          const delta = clock.getDelta();
+          const elapsed = clock.elapsedTime;
+
+          // Idle animation
+          updateIdleAnimation(vrm, elapsed);
+
+          // Lip sync
+          updateLipSync(vrm, amplitudeRef.current);
+
+          // Update VRM (spring bones, expressions, etc.)
+          vrm.update(delta);
+
+          renderer.render(scene, camera);
+        };
+
+        // Start auto-blink
+        startAutoBlink(vrm);
+
+        // Reset caches for fresh model
+        resetEmotionCache();
+        resetLipSync();
+
+        setLoadProgress(100);
+        setLoadError(false);
+
+        animate();
+      } catch (err) {
+        console.error("[VRMCanvas] Failed to load model:", err);
+        if (!destroyed) {
+          setLoadError(true);
+        }
+      }
+    };
+
+    init();
+
+    return () => {
+      destroyed = true;
+
+      // Stop render loop
+      if (animFrameIdRef.current) {
+        cancelAnimationFrame(animFrameIdRef.current);
+        animFrameIdRef.current = 0;
+      }
+
+      // Stop blink timer
+      stopAutoBlink();
+
+      // Reset caches
+      resetEmotionCache();
+      resetLipSync();
+
+      // Dispose VRM scene
+      const vrm = vrmRef.current;
+      if (vrm) {
+        vrm.scene.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            obj.geometry?.dispose();
+            if (Array.isArray(obj.material)) {
+              obj.material.forEach((m) => m.dispose());
+            } else {
+              obj.material?.dispose();
+            }
+          }
+        });
+        sceneRef.current?.remove(vrm.scene);
+        vrmRef.current = null;
+      }
+
+      // Dispose renderer
+      const renderer = rendererRef.current;
+      if (renderer) {
+        renderer.dispose();
+        renderer.domElement.remove();
+        rendererRef.current = null;
+      }
+
+      sceneRef.current = null;
+      cameraRef.current = null;
+      clockRef.current = null;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [modelUrl]);
+
+  // ── Apply emotion changes ───────────────────────────────────────────────
+  useEffect(() => {
+    const vrm = vrmRef.current;
+    if (!vrm) return;
+    applyEmotion(vrm, emotion);
+  }, [emotion]);
+
+  // ── Handle resize ───────────────────────────────────────────────────────
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const observer = new ResizeObserver(() => {
+      const renderer = rendererRef.current;
+      const camera = cameraRef.current;
+      if (!renderer || !camera || !container) return;
+
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    });
+
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, []);
+
+  // ── Render ──────────────────────────────────────────────────────────────
+  if (loadError) {
+    return (
+      <div className="avatar-fallback">
+        <span role="img" aria-label="avatar">{"👧"}</span>
+        <p>Avatar could not be loaded</p>
+        <p className="hint">
+          Check that the VRM file exists at <code>{modelUrl}</code>
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="vrm-canvas-wrapper" style={{ width: "100%", height: "100%", position: "relative" }}>
+      {loadProgress < 100 && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            display: "flex",
+            flexDirection: "column",
+            alignItems: "center",
+            justifyContent: "center",
+            background: "rgba(0,0,0,0.5)",
+            zIndex: 10,
+            color: "#fff",
+            gap: 8,
+          }}
+        >
+          <div style={{ fontSize: 24 }}>⏳</div>
+          <div>Loading avatar… {loadProgress}%</div>
+          <div
+            style={{
+              width: "60%",
+              height: 4,
+              background: "#333",
+              borderRadius: 2,
+              overflow: "hidden",
+            }}
+          >
+            <div
+              style={{
+                width: `${loadProgress}%`,
+                height: "100%",
+                background: "#7c3aed",
+                borderRadius: 2,
+                transition: "width 0.2s ease",
+              }}
+            />
+          </div>
+        </div>
+      )}
+      <div
+        ref={containerRef}
+        style={{ width: "100%", height: "100%" }}
+      />
+    </div>
+  );
+}

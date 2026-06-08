@@ -167,6 +167,75 @@ async def update_tts_pacing(settings: dict[str, dict]) -> dict:
     }
 
 
+# ── VRM Model endpoints ────────────────────────────────────────────────────
+
+
+@app.get("/models")
+async def list_vrm_models() -> list[dict]:
+    """List all VRM models from the frontend manifest."""
+    import json
+    from pathlib import Path
+
+    manifest_path = Path(__file__).parent.parent.parent / "frontend" / "public" / "vrm" / "models.json"
+    try:
+        data = json.loads(manifest_path.read_text(encoding="utf-8"))
+        return data
+    except FileNotFoundError:
+        return []
+    except Exception as e:
+        logger.error("Failed to read models manifest: %s", e)
+        return []
+
+
+@app.put("/characters/{character_id}/model")
+async def update_character_model(character_id: str, body: dict) -> dict:
+    """Update a character's default VRM model URL.
+
+    Accepts: { "model_url": "/vrm/some_model.vrm" }
+    Persists to the character's JSON file.
+    """
+    import json
+    from pathlib import Path
+
+    model_url = body.get("model_url")
+    if not model_url:
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=400, content={"detail": "model_url is required"})
+
+    if character_id not in CHARACTERS:
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=404, content={"detail": f"Unknown character: {character_id}"})
+
+    # Find and update the character JSON file
+    char_json_path = Path(__file__).parent / "characters" / f"{character_id}.json"
+    if not char_json_path.exists():
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=404, content={"detail": f"Character file not found: {character_id}"})
+
+    try:
+        char_data = json.loads(char_json_path.read_text(encoding="utf-8"))
+        if "vrm" not in char_data:
+            char_data["vrm"] = {}
+        char_data["vrm"]["model_url"] = model_url
+        char_json_path.write_text(
+            json.dumps(char_data, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+
+        # Reload the character in memory
+        reloaded = CHARACTERS[character_id] = type(CHARACTERS[character_id])(
+            char_data
+        )
+        CHARACTERS[character_id] = reloaded
+
+        logger.info("Updated default model for %s → %s", character_id, model_url)
+        return {"status": "saved", "character_id": character_id, "model_url": model_url}
+    except Exception as e:
+        logger.error("Failed to update character model: %s", e)
+        from fastapi.responses import JSONResponse
+        return JSONResponse(status_code=500, content={"detail": str(e)})
+
+
 # ── Conversation REST endpoints ─────────────────────────────────────────────
 
 

@@ -48,8 +48,10 @@
     "style_weight": 0.8
   },
 
-  "live2d": {
-    "model_url": "/live2d/hiyori/haru_greeter_t03.model3.json"
+  "vrm": {
+    "model_url": "/vrm/ren_default.vrm",
+    "display_name": "Wandering Ronin",
+    "camera_offset": { "x": 0, "y": 1.2, "z": 3.5 }
   },
 
   "display": {

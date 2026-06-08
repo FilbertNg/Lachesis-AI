@@ -97,14 +97,14 @@ class CharacterProfile:
     def tts_style_weight(self) -> float:
         return self.tts.get("style_weight", 1.0)
 
-    # ── Display ───────────────────────────────────────────────────────
+    # ── VRM / Display ───────────────────────────────────────────────────
     @property
-    def live2d(self) -> dict:
-        return self._data.get("live2d", {})
+    def vrm(self) -> dict:
+        return self._data.get("vrm", {})
 
     @property
     def model_url(self) -> str:
-        return self.live2d.get("model_url", "/live2d/hiyori/haru_greeter_t03.model3.json")
+        return self.vrm.get("model_url", "/vrm/hana_default.vrm")
 
     @property
     def display(self) -> dict:

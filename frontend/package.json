@@ -10,8 +10,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "pixi-live2d-display": "^0.4.0",
-    "pixi.js": "^6.5.10",
+    "three": "^0.175.0",
+    "@pixiv/three-vrm": "^3.0.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6"
   },
@@ -20,6 +20,7 @@
     "@types/node": "^24.12.3",
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
+    "@types/three": "^0.175.0",
     "@vitejs/plugin-react": "^6.0.1",
     "eslint": "^10.3.0",
     "eslint-plugin-react-hooks": "^7.1.1",
