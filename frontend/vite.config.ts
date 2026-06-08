@@ -25,6 +25,9 @@ export default defineConfig(({ mode }) => {
         "/characters": {
           target: `http://localhost:${backendPort}`,
         },
+        "/models": {
+          target: `http://localhost:${backendPort}`,
+        },
         "/conversations": {
           target: `http://localhost:${backendPort}`,
         },

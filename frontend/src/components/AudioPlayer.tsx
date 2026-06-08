@@ -5,7 +5,7 @@ import { useRef, useEffect, useCallback, useState } from "react";
  *
  * Receives base64-encoded WAV audio via the `audioChunk` prop,
  * decodes it, and plays it in sequence using the Web Audio API.
- * Also provides amplitude data for lip sync (future Live2D integration).
+ * Also provides amplitude data for lip sync (VRM avatar mouth animation).
  */
 
 interface AudioPlayerProps {
