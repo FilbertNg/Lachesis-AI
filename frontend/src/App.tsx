@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useWebSocket } from "./hooks/useWebSocket";
 import { useSpeechRecognition } from "./hooks/useSpeechRecognition";
 import { useModels } from "./hooks/useModels";
@@ -43,9 +43,8 @@ export default function App() {
   const [amplitude, setAmplitude] = useState(0);
 
   // VRM model URL — can be overridden by ModelSelector
-  const [modelUrl, setModelUrl] = useState<string>(
-    activeCharacter?.model_url || "/vrm/hana_default.vrm",
-  );
+  const [modelUrl, setModelUrl] = useState<string>("/vrm/hana_default.vrm");
+  const [manualModelOverride, setManualModelOverride] = useState(false);
 
   // Model management hook
   const {
@@ -53,23 +52,20 @@ export default function App() {
     switching: modelSwitching,
     error: modelError,
     isDefaultModel,
-    getModelUrl,
-    getFileFromUrl,
     setDefaultModel,
   } = useModels(activeCharacter?.id ?? null, modelUrl);
 
-  // Update model URL when character changes (unless user has manually switched)
-  const [manualModelOverride, setManualModelOverride] = useState(false);
-  if (!manualModelOverride && activeCharacter?.model_url && modelUrl !== activeCharacter.model_url) {
-    setModelUrl(activeCharacter.model_url);
-  }
+  // Sync model URL with active character's default (unless user manually switched)
+  useEffect(() => {
+    if (!manualModelOverride && activeCharacter?.model_url) {
+      setModelUrl(activeCharacter.model_url);
+    }
+  }, [activeCharacter?.model_url, activeCharacter?.id, manualModelOverride]);
 
   // Reset manual override when character switches
-  const [lastCharId, setLastCharId] = useState<string | null>(null);
-  if (activeCharacter?.id !== lastCharId) {
-    setLastCharId(activeCharacter?.id ?? null);
+  useEffect(() => {
     setManualModelOverride(false);
-  }
+  }, [activeCharacter?.id]);
 
   // Agent mode toggle
   const [useAgent, setUseAgent] = useState(false);
