@@ -34,6 +34,7 @@ export default function App() {
     activeConversationName,
     loadConversation,
     newConversation,
+    deleteConversation,
   } = useWebSocket();
 
   // Sidebar toggle state
@@ -113,6 +114,7 @@ export default function App() {
           newConversation();
           setSidebarOpen(false);
         }}
+        onDelete={deleteConversation}
         onClose={() => setSidebarOpen(false)}
       />
 
