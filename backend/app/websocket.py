@@ -183,6 +183,9 @@ async def handle_text_chat(
     Uses the session's character for the system prompt and the session's
     conversation history for memory. Logs all messages to persistent memory.
     """
+    # Lazy-create conversation record on first chat
+    await _ensure_conversation(websocket, session)
+
     character = session.character
     system_prompt = build_system_prompt(character)
 
@@ -318,6 +321,9 @@ async def handle_audio_chat(
 ) -> None:
     """Handle an audio chat message: decode → STT → LLM/agent → stream sentences."""
     try:
+        # Lazy-create conversation record on first audio chat
+        await _ensure_conversation(websocket, session)
+
         # Decode base64 audio
         audio_bytes = base64.b64decode(audio_data_b64)
         logger.info("Audio chat request: %d bytes received", len(audio_bytes))
