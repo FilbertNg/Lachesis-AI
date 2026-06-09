@@ -44,6 +44,10 @@ export interface UseWebSocketReturn {
   newConversation: () => void;
   /** Refresh conversation list from server. */
   fetchConversations: () => void;
+  /** Delete a conversation by ID. Resets state if it was the active one. */
+  deleteConversation: (id: string) => void;
+  /** Reset backend session (new session_id, no DB record). */
+  resetSession: () => void;
 }
 
 export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
@@ -246,6 +250,36 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
     wsRef.current?.send(JSON.stringify({ type: "new_conversation" }));
   }, []);
 
+  const deleteConversation = useCallback((id: string) => {
+    fetch(`${API_URL}/conversations/${id}`, { method: "DELETE" })
+      .then((r) => {
+        if (!r.ok) throw new Error(`Delete failed: ${r.status}`);
+        // If deleted the active conversation, reset state
+        if (id === activeConversationId) {
+          setActiveConversationId(null);
+          setActiveConversationName("");
+          setChatHistory([]);
+          setSentences([]);
+          setCurrentEmotion("neutral");
+          setAudioChunk(null);
+          // Tell backend to reset its session too
+          wsRef.current?.send(JSON.stringify({ type: "reset_session" }));
+        }
+        fetchConversations();
+      })
+      .catch((err) => console.error("[API] Failed to delete conversation:", err));
+  }, [activeConversationId, fetchConversations]);
+
+  const resetSession = useCallback(() => {
+    wsRef.current?.send(JSON.stringify({ type: "reset_session" }));
+    setActiveConversationId(null);
+    setActiveConversationName("");
+    setChatHistory([]);
+    setSentences([]);
+    setCurrentEmotion("neutral");
+    setAudioChunk(null);
+  }, []);
+
   return {
     chatHistory,
     sentences,
@@ -266,5 +300,7 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
     loadConversation,
     newConversation,
     fetchConversations,
+    deleteConversation,
+    resetSession,
   };
 }

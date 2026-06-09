@@ -37,6 +37,10 @@ export interface NewConversationMessage {
   type: "new_conversation";
 }
 
+export interface ResetSessionMessage {
+  type: "reset_session";
+}
+
 export type ClientMessage =
   | TextMessage
   | AudioMessage
@@ -44,7 +48,8 @@ export type ClientMessage =
   | GetCharactersMessage
   | ClearHistoryMessage
   | LoadConversationMessage
-  | NewConversationMessage;
+  | NewConversationMessage
+  | ResetSessionMessage;
 
 // ── Server → Client ────────────────────────────────────────────────────────
 
