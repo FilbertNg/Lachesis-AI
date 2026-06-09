@@ -41,6 +41,26 @@ _STREAM_BUFFER_SEPARATOR = "\n"
 MAX_HISTORY = 20
 
 
+async def _ensure_conversation(
+    websocket: WebSocket,
+    session: SessionState,
+) -> None:
+    """Lazily create a conversation record in DB on first chat message.
+
+    If the conversation was already created (or loaded from history), this is a no-op.
+    """
+    if session.conversation_created:
+        return
+    from app.memory import create_conversation
+    conv = create_conversation(session.session_id, session.character.id, session.user_id)
+    session.conversation_created = True
+    await websocket.send_json({
+        "type": "conversation_created",
+        "conversation_id": conv["id"],
+        "display_name": conv["display_name"],
+    })
+
+
 class SessionState:
     """Per-WebSocket-connection session state."""
 
@@ -49,6 +69,7 @@ class SessionState:
         self.history: list[dict] = []  # [{role, content}, ...]
         self.session_id: str = uuid.uuid4().hex[:16]  # Short unique session ID
         self.user_id: int = 1  # Default user for now
+        self.conversation_created: bool = False  # Lazy: True after first chat creates DB record
 
     def add_message(self, role: str, content: str) -> None:
         """Add a message to conversation history, trimming old messages."""
