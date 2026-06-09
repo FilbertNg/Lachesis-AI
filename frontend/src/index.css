@@ -782,6 +782,96 @@ body {
   opacity: 0.7;
 }
 
+/* ── Conversation Delete ──────────────────────────────────────────────── */
+
+.conversation-row {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+}
+
+.conversation-row .conversation-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.conv-delete-btn {
+  position: absolute;
+  top: 10px;
+  right: 6px;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 4px;
+  opacity: 0;
+  transition: opacity 0.15s, color 0.15s;
+  z-index: 1;
+}
+
+.conversation-row:hover .conv-delete-btn {
+  opacity: 0.6;
+}
+
+.conv-delete-btn:hover {
+  opacity: 1 !important;
+  color: #e74c3c;
+}
+
+.conv-delete-confirm {
+  position: absolute;
+  top: 50%;
+  right: 30px;
+  transform: translateY(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 8px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
+  z-index: 2;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
+
+.conv-delete-confirm span {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+}
+
+.confirm-yes {
+  background: #e74c3c;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.confirm-yes:hover {
+  background: #c0392b;
+}
+
+.confirm-no {
+  background: var(--surface-hover);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 3px 8px;
+  font-size: 0.7rem;
+  cursor: pointer;
+}
+
+.confirm-no:hover {
+  background: var(--border);
+}
+
 .conversation-list::-webkit-scrollbar {
   width: 4px;
 }
