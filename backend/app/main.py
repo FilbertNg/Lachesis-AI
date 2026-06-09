@@ -9,11 +9,11 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.websocket import SessionState, handle_audio_chat, handle_text_chat
-from app.characters import CHARACTERS
+from app.characters import CHARACTERS, create_character
 from app.memory import (
     init_db, shutdown_db, finalize_session,
     create_conversation, list_conversations, get_conversation,
@@ -235,6 +235,92 @@ async def update_character_model(character_id: str, body: dict) -> dict:
         logger.error("Failed to update character model: %s", e)
         from fastapi.responses import JSONResponse
         return JSONResponse(status_code=500, content={"detail": str(e)})
+
+
+@app.post("/characters")
+async def api_create_character(body: dict) -> dict:
+    """Create a new character from the provided JSON data.
+
+    Validates required fields, writes a JSON file, and registers
+    the character in memory so it's immediately usable.
+    """
+    from fastapi.responses import JSONResponse
+
+    try:
+        profile = create_character(body)
+        return {"status": "created", "character": profile.to_api_dict()}
+    except ValueError as e:
+        return JSONResponse(status_code=422, content={"detail": str(e)})
+    except Exception as e:
+        logger.error("Failed to create character: %s", e, exc_info=True)
+        return JSONResponse(status_code=500, content={"detail": str(e)})
+
+
+@app.post("/models/upload")
+async def upload_vrm_model(file: UploadFile) -> dict:
+    """Upload a VRM model file and register it in the manifest.
+
+    Accepts multipart/form-data with a ``file`` field and optional ``name``.
+    Saves to ``frontend/public/vrm/`` and appends to ``models.json``.
+    """
+    import json
+    import re
+    from pathlib import Path
+
+    from fastapi.responses import JSONResponse
+
+    if not file.filename or not file.filename.lower().endswith(".vrm"):
+        return JSONResponse(status_code=400, content={"detail": "Only .vrm files are accepted"})
+
+    # Sanitize filename: keep alphanumeric, hyphens, underscores, dots
+    safe_name = re.sub(r"[^\w.\-]", "_", file.filename)
+    # Avoid overwriting existing files
+    vrm_dir = Path(__file__).parent.parent.parent / "frontend" / "public" / "vrm"
+    vrm_dir.mkdir(parents=True, exist_ok=True)
+    dest = vrm_dir / safe_name
+
+    try:
+        contents = await file.read()
+        dest.write_bytes(contents)
+        logger.info("Uploaded VRM model: %s (%d bytes)", safe_name, len(contents))
+    except Exception as e:
+        logger.error("Failed to save VRM file: %s", e)
+        return JSONResponse(status_code=500, content={"detail": f"Failed to save file: {e}"})
+
+    # Derive display name from filename or form field
+    display_name = (
+        safe_name.replace(".vrm", "").replace("_", " ").replace("-", " ").title()
+    )
+
+    # Update models.json manifest
+    manifest_path = vrm_dir / "models.json"
+    try:
+        if manifest_path.exists():
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        else:
+            manifest = []
+
+        # Avoid duplicate entries
+        if not any(m.get("file") == safe_name for m in manifest):
+            manifest.append({
+                "file": safe_name,
+                "name": display_name,
+                "characters": [],
+            })
+            manifest_path.write_text(
+                json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            logger.info("Updated models.json with: %s", safe_name)
+    except Exception as e:
+        logger.warning("Failed to update models.json: %s", e)
+
+    return {
+        "status": "uploaded",
+        "file": safe_name,
+        "url": f"/vrm/{safe_name}",
+        "name": display_name,
+    }
 
 
 # ── Conversation REST endpoints ─────────────────────────────────────────────

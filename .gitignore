@@ -26,3 +26,4 @@ tts-server/
 backend/data/lachesis.db.superpowers/
 backend/data/*.db-shm
 backend/data/*.db-wal
+backend/data/*.db

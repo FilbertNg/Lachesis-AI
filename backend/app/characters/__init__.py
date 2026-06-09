@@ -4,12 +4,29 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger(__name__)
 
 CHARACTERS_DIR = Path(__file__).parent
+
+# ── Validation constants ──────────────────────────────────────────────────────
+_ID_RE = re.compile(r"^[a-z0-9-]+$")
+_HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+_VALID_EMOTIONS = {"happy", "sad", "thinking", "angry", "surprise", "shy", "neutral"}
+
+# Default emotion map (used when not provided)
+_DEFAULT_EMOTION_MAP = {
+    "happy": "Happy",
+    "sad": "Sad",
+    "thinking": "Neutral",
+    "angry": "Angry",
+    "surprise": "Surprise",
+    "shy": "Sad",
+    "neutral": "Neutral",
+}
 
 
 class CharacterProfile:
@@ -168,3 +185,137 @@ def get_character(character_id: str | None = None) -> CharacterProfile:
     if character_id and character_id in CHARACTERS:
         return CHARACTERS[character_id]
     return CHARACTERS[DEFAULT_CHARACTER_ID]
+
+
+def create_character(data: dict[str, Any]) -> CharacterProfile:
+    """Validate, persist, and register a new character.
+
+    Raises ``ValueError`` on validation failure.
+    Returns the created ``CharacterProfile``.
+    """
+    errors: list[str] = []
+
+    # ── Required identity fields ──────────────────────────────────────────
+    char_id = data.get("id", "")
+    if not char_id:
+        errors.append("'id' is required")
+    elif not _ID_RE.match(str(char_id)):
+        errors.append("'id' must be lowercase alphanumeric with hyphens only")
+    elif str(char_id) in CHARACTERS:
+        errors.append(f"Character id '{char_id}' already exists")
+
+    for field in ("name", "name_en", "tagline"):
+        if not data.get(field):
+            errors.append(f"'{field}' is required")
+
+    # ── Personality ───────────────────────────────────────────────────────
+    personality = data.get("personality", {})
+    if not isinstance(personality, dict):
+        personality = {}
+    traits = personality.get("traits", [])
+    if not traits or not isinstance(traits, list):
+        errors.append("'personality.traits' must have at least 1 trait")
+
+    tendencies = personality.get("emotional_tendencies", {})
+    if not isinstance(tendencies, dict):
+        tendencies = {}
+    primary = tendencies.get("primary", [])
+    if not primary or not isinstance(primary, list):
+        errors.append("'personality.emotional_tendencies.primary' must have at least 1 emotion")
+    elif primary:
+        invalid = set(primary) - _VALID_EMOTIONS
+        if invalid:
+            errors.append(f"Invalid primary emotions: {invalid}")
+
+    rare = tendencies.get("r", [])
+    if isinstance(rare, list) and rare:
+        invalid = set(rare) - _VALID_EMOTIONS
+        if invalid:
+            errors.append(f"Invalid rare emotions: {invalid}")
+
+    # ── TTS ───────────────────────────────────────────────────────────────
+    tts = data.get("tts", {})
+    if not isinstance(tts, dict):
+        tts = {}
+    if not tts.get("model_name"):
+        errors.append("'tts.model_name' is required")
+
+    # ── Display color ─────────────────────────────────────────────────────
+    display = data.get("display", {})
+    if not isinstance(display, dict):
+        display = {}
+    color = display.get("color", "#7c3aed")
+    if not _HEX_RE.match(str(color)):
+        errors.append(f"'display.color' must be hex #RRGGBB, got '{color}'")
+
+    if errors:
+        raise ValueError("; ".join(errors))
+
+    # ── Build full character object with defaults ─────────────────────────
+    full_data: dict[str, Any] = {
+        "id": str(char_id),
+        "name": str(data["name"]),
+        "name_en": str(data["name_en"]),
+        "tagline": str(data["tagline"]),
+        "age": data.get("age"),
+        "appearance": data.get("appearance", ""),
+        "background": data.get("background", ""),
+        "personality": {
+            "traits": list(traits),
+            "speaking_style": personality.get("speaking_style", ""),
+            "catchphrases": list(personality.get("catchphrases", [])),
+            "emotional_tendencies": {
+                "primary": list(primary),
+                "rare": list(tendencies.get("rare", [])),
+                "description": tendencies.get("description", ""),
+            },
+        },
+        "likes": list(data.get("likes", [])),
+        "dislikes": list(data.get("dislikes", [])),
+        "relationship": {
+            "attitude": data.get("relationship", {}).get("attitude", "")
+            if isinstance(data.get("relationship"), dict)
+            else "",
+            "first_impression": data.get("relationship", {}).get("first_impression", "")
+            if isinstance(data.get("relationship"), dict)
+            else "",
+        },
+        "tts": {
+            "model_name": str(tts.get("model_name", "jvnv-F1-jp")),
+            "default_style": str(tts.get("default_style", "Neutral")),
+            "emotion_map": tts.get("emotion_map") if isinstance(tts.get("emotion_map"), dict) else dict(_DEFAULT_EMOTION_MAP),
+            "sdp_ratio": max(0.0, min(1.0, float(tts.get("sdp_ratio", 0.2)))),
+            "length": max(0.5, min(2.0, float(tts.get("length", 1.0)))),
+            "style_weight": max(0.0, min(2.0, float(tts.get("style_weight", 1.0)))),
+        },
+        "vrm": {
+            "model_url": data.get("vrm", {}).get("model_url", "/vrm/hana_default.vrm")
+            if isinstance(data.get("vrm"), dict)
+            else "/vrm/hana_default.vrm",
+            "display_name": data.get("vrm", {}).get("display_name", str(data["name_en"]))
+            if isinstance(data.get("vrm"), dict)
+            else str(data["name_en"]),
+            "camera_offset": data.get("vrm", {}).get("camera_offset", {"x": 0, "y": 1.2, "z": 3.5})
+            if isinstance(data.get("vrm"), dict)
+            else {"x": 0, "y": 1.2, "z": 3.5},
+        },
+        "display": {
+            "color": str(color),
+            "emoji": display.get("emoji", "🎭") or "🎭",
+        },
+    }
+
+    # ── Persist to JSON file ──────────────────────────────────────────────
+    json_path = CHARACTERS_DIR / f"{char_id}.json"
+    json_path.write_text(
+        json.dumps(full_data, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    logger.info("Created character file: %s", json_path.name)
+
+    # ── Load into memory ──────────────────────────────────────────────────
+    profile = CharacterProfile(full_data)
+    CHARACTERS[str(char_id)] = profile
+    logger.info("Registered new character: %s (%s)", profile.name, profile.id)
+
+    return profile
