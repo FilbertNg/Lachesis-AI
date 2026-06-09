@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import sys
+import uuid
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING
 
@@ -270,19 +271,10 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
     """WebSocket endpoint for real-time text/audio chat with TTS and character switching."""
     await websocket.accept()
 
-    # Per-session state: character + conversation memory
+    # Per-session state: character + conversation memory (no DB record until first chat)
     session = SessionState()
 
-    # Create a new conversation record in DB
-    conv = create_conversation(session.session_id, session.character.id, session.user_id)
-    await websocket.send_json({
-        "type": "conversation_created",
-        "conversation_id": conv["id"],
-        "display_name": conv["display_name"],
-    })
-
-    logger.info("WebSocket client connected (default character: %s, conversation: %s)",
-                session.character.name, conv["display_name"])
+    logger.info("WebSocket client connected (default character: %s)", session.character.name)
     try:
         while True:
             data = await websocket.receive_json()
@@ -330,16 +322,18 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 await websocket.send_json({"type": "history_cleared"})
 
             elif msg_type == "new_conversation":
-                # Save current conversation count before switching
-                update_conversation_count(session.session_id, session.user_id)
+                # Save current conversation count before switching (if one exists)
+                if session.conversation_created:
+                    update_conversation_count(session.session_id, session.user_id)
                 # Create fresh session state
                 old_char_id = session.character.id
                 session.history.clear()
-                session.session_id = __import__("uuid").uuid4().hex[:16]
+                session.session_id = uuid.uuid4().hex[:16]
                 # Restore character (stay on same character)
                 session.character = CHARACTERS.get(old_char_id, CHARACTERS["hana"])
-                # Create new conversation record
+                # Create new conversation record (explicit user action)
                 conv = create_conversation(session.session_id, session.character.id, session.user_id)
+                session.conversation_created = True
                 await websocket.send_json({
                     "type": "conversation_created",
                     "conversation_id": conv["id"],
@@ -356,10 +350,12 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         "message": f"Conversation not found: {conversation_id}",
                     })
                     continue
-                # Save current conversation count
-                update_conversation_count(session.session_id, session.user_id)
+                # Save current conversation count before switching (if one exists)
+                if session.conversation_created:
+                    update_conversation_count(session.session_id, session.user_id)
                 # Switch to loaded conversation
                 session.session_id = conversation_id
+                session.conversation_created = True
                 session.history.clear()
                 # Switch character if different
                 conv_char_id = conv_data["character_id"]
@@ -384,6 +380,13 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 logger.info("Loaded conversation: %s (%d messages)",
                             conv_data["display_name"], len(messages))
 
+            elif msg_type == "reset_session":
+                # Reset session state after deleting active conversation
+                session.session_id = uuid.uuid4().hex[:16]
+                session.conversation_created = False
+                session.history.clear()
+                logger.info("Session reset — new session_id: %s", session.session_id[:8])
+
             else:
                 logger.warning("Unknown message type: %s", msg_type)
                 await websocket.send_json({
@@ -392,12 +395,13 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 })
     except WebSocketDisconnect:
         logger.info("WebSocket client disconnected [%s]", session.character.id)
-        # Update conversation message count and generate session summary
-        try:
-            update_conversation_count(session.session_id, session.user_id)
-            await finalize_session(session.session_id, session.user_id)
-        except Exception as e:
-            logger.warning("Failed to finalize session %s: %s", session.session_id[:8], e)
+        # Only finalize if a conversation was actually created
+        if session.conversation_created:
+            try:
+                update_conversation_count(session.session_id, session.user_id)
+                await finalize_session(session.session_id, session.user_id)
+            except Exception as e:
+                logger.warning("Failed to finalize session %s: %s", session.session_id[:8], e)
     except Exception as e:
         logger.error("WebSocket error: %s", e, exc_info=True)
 
