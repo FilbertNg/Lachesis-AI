@@ -52,10 +52,14 @@ export function ConversationSidebar({
         ) : (
           conversations.map((conv) => (
             <div key={conv.id} className="conversation-row">
+              {/* Normal state — conversation item + delete icon */}
               <button
                 className={`conversation-item ${conv.id === activeId ? "active" : ""}`}
-                onClick={() => onSelect(conv.id)}
+                onClick={() => {
+                  if (confirmDeleteId !== conv.id) onSelect(conv.id);
+                }}
                 title={conv.display_name}
+                style={{ display: confirmDeleteId === conv.id ? "none" : undefined }}
               >
                 <span className="conv-emoji">{emojis[conv.character_id] || "💬"}</span>
                 <div className="conv-info">
@@ -71,39 +75,53 @@ export function ConversationSidebar({
                     {conv.message_count} msg{conv.message_count !== 1 ? "s" : ""}
                   </span>
                 </div>
+                <span
+                  className="conv-delete-trigger"
+                  role="button"
+                  tabIndex={0}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setConfirmDeleteId(conv.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.stopPropagation();
+                      setConfirmDeleteId(conv.id);
+                    }
+                  }}
+                  title="Delete conversation"
+                >
+                  <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+                    <path d="M2 4h10M5 4V2.5A.5.5 0 0 1 5.5 2h3a.5.5 0 0 1 .5.5V4M6 6.5v3M8 6.5v3M3.5 4l.5 7.5a1 1 0 0 0 1 .5h4a1 1 0 0 0 1-.5L10.5 4" />
+                  </svg>
+                </span>
               </button>
-              <button
-                className="conv-delete-btn"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setConfirmDeleteId(conv.id);
-                }}
-                title="Delete conversation"
-              >
-                🗑️
-              </button>
+
+              {/* Confirm-delete state — replaces the row content */}
               {confirmDeleteId === conv.id && (
                 <div className="conv-delete-confirm">
-                  <span>Delete?</span>
-                  <button
-                    className="confirm-yes"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onDelete(conv.id);
-                      setConfirmDeleteId(null);
-                    }}
-                  >
-                    Delete
-                  </button>
-                  <button
-                    className="confirm-no"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setConfirmDeleteId(null);
-                    }}
-                  >
-                    Cancel
-                  </button>
+                  <span className="conv-delete-label">Delete this chat?</span>
+                  <div className="conv-delete-actions">
+                    <button
+                      className="conv-btn-delete"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onDelete(conv.id);
+                        setConfirmDeleteId(null);
+                      }}
+                    >
+                      Delete
+                    </button>
+                    <button
+                      className="conv-btn-cancel"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setConfirmDeleteId(null);
+                      }}
+                    >
+                      Cancel
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
