@@ -12,6 +12,17 @@ export default defineConfig(({ mode }) => {
     envDir: "..",
     server: {
       proxy: {
+        // VRM binary files served by backend with correct MIME type (model/gltf-binary)
+        // Only proxy .vrm files, let Vite serve models.json as static
+        "/vrm": {
+          target: `http://localhost:${backendPort}`,
+          bypass: (req) => {
+            // Let Vite's static server handle non-.vrm files (like models.json)
+            if (!req.url?.endsWith(".vrm")) {
+              return req.url;
+            }
+          },
+        },
         "/ws": {
           target: `ws://localhost:${backendPort}`,
           ws: true,

@@ -46,6 +46,19 @@ export function ChatBox({ chatHistory, isStreaming }: ChatBoxProps) {
 
         // Assistant message
         const color = EMOTION_COLORS[msg.emotion || "neutral"] ?? EMOTION_COLORS.neutral;
+
+        // Streaming raw text: show with typing cursor
+        if (msg.isStreaming) {
+          return (
+            <div key={i} className="chat-bubble assistant-bubble streaming" style={{ borderLeftColor: color }}>
+              <p className="bubble-text streaming-text">
+                {msg.content}<span className="streaming-cursor" />
+              </p>
+            </div>
+          );
+        }
+
+        // Fully parsed sentence
         return (
           <div key={i} className="chat-bubble assistant-bubble" style={{ borderLeftColor: color }}>
             {msg.emotion && (

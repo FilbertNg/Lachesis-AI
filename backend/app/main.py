@@ -13,7 +13,7 @@ from fastapi import FastAPI, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.websocket import SessionState, handle_audio_chat, handle_text_chat
-from app.characters import CHARACTERS, create_character
+from app.characters import CHARACTERS, create_character, update_character
 from app.memory import (
     init_db, shutdown_db, finalize_session,
     create_conversation, list_conversations, get_conversation,
@@ -27,9 +27,13 @@ if TYPE_CHECKING:
 load_dotenv()
 
 # ── Logging configuration ─────────────────────────────────────────────────
+# Fix Windows console encoding for Unicode chars in timing logs
+if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
 logging.basicConfig(
     level=logging.INFO,
-    format="%(asctime)s │ %(levelname)-7s │ %(name)-30s │ %(message)s",
+    format="%(asctime)s | %(levelname)-7s | %(name)-30s | %(message)s",
     datefmt="%H:%M:%S",
     stream=sys.stdout,
 )
@@ -72,8 +76,18 @@ async def lifespan(app: FastAPI):
     """Application lifespan — startup and shutdown hooks."""
     # Initialize memory database
     init_db()
+
+    # Preload TTS engine and warm up style cache (eliminates 658ms first-call overhead)
+    tts = get_tts_engine()
+    try:
+        import asyncio
+        await tts._fetch_available_styles()
+        logger.info("TTS style cache preloaded")
+    except Exception as e:
+        logger.warning("TTS style preload failed (non-fatal): %s", e)
+
     logger.info(
-        "Lachesis AI starting up — %d characters loaded, memory DB initialized, STT/TTS lazy-load",
+        "Lachesis AI starting up — %d characters loaded, memory DB initialized, TTS preloaded",
         len(CHARACTERS),
     )
     yield
@@ -107,6 +121,34 @@ async def health() -> dict[str, str]:
 async def list_characters() -> list[dict]:
     """List all available character profiles."""
     return [char.to_api_dict() for char in CHARACTERS.values()]
+
+
+@app.get("/characters/{character_id}")
+async def get_character_full(character_id: str) -> dict:
+    """Return the full character data (all fields) for editing."""
+    from fastapi.responses import JSONResponse
+
+    if character_id not in CHARACTERS:
+        return JSONResponse(status_code=404, content={"detail": f"Unknown character: {character_id}"})
+    return CHARACTERS[character_id]._data
+
+
+@app.put("/characters/{character_id}")
+async def api_update_character(character_id: str, body: dict) -> dict:
+    """Update an existing character's full data."""
+    from fastapi.responses import JSONResponse
+
+    body["id"] = character_id  # Ensure ID matches URL
+    try:
+        profile = update_character(body)
+        return {"status": "updated", "character": profile.to_api_dict()}
+    except KeyError as e:
+        return JSONResponse(status_code=404, content={"detail": str(e)})
+    except ValueError as e:
+        return JSONResponse(status_code=422, content={"detail": str(e)})
+    except Exception as e:
+        logger.error("Failed to update character: %s", e, exc_info=True)
+        return JSONResponse(status_code=500, content={"detail": str(e)})
 
 
 # ── TTS Pacing Settings ─────────────────────────────────────────────────────
@@ -173,19 +215,63 @@ async def update_tts_pacing(settings: dict[str, dict]) -> dict:
 
 @app.get("/models")
 async def list_vrm_models() -> list[dict]:
-    """List all VRM models from the frontend manifest."""
+    """List VRM models that actually exist on disk.
+
+    Scans ``frontend/public/vrm/`` for ``*.vrm`` files and enriches
+    the results with metadata from ``models.json`` (display name,
+    character associations).  Only files that exist are returned.
+    """
     import json
     from pathlib import Path
 
-    manifest_path = Path(__file__).parent.parent.parent / "frontend" / "public" / "vrm" / "models.json"
-    try:
-        data = json.loads(manifest_path.read_text(encoding="utf-8"))
-        return data
-    except FileNotFoundError:
-        return []
-    except Exception as e:
-        logger.error("Failed to read models manifest: %s", e)
-        return []
+    vrm_dir = Path(__file__).parent.parent.parent / "frontend" / "public" / "vrm"
+
+    # Load manifest for optional metadata
+    manifest_path = vrm_dir / "models.json"
+    manifest_meta: dict[str, dict] = {}
+    if manifest_path.exists():
+        try:
+            for entry in json.loads(manifest_path.read_text(encoding="utf-8")):
+                manifest_meta[entry.get("file", "")] = entry
+        except Exception:
+            pass
+
+    # Scan filesystem for actual .vrm files
+    models: list[dict] = []
+    for vrm_file in sorted(vrm_dir.glob("*.vrm")):
+        filename = vrm_file.name
+        meta = manifest_meta.get(filename, {})
+        display_name = meta.get("name") or filename.replace(".vrm", "").replace("_", " ").replace("-", " ").title()
+        models.append({
+            "file": filename,
+            "name": display_name,
+            "characters": meta.get("characters", []),
+            "size": vrm_file.stat().st_size,
+        })
+
+    return models
+
+
+@app.get("/vrm/{filename:path}")
+async def serve_vrm_file(filename: str):
+    """Serve VRM model files with correct MIME type.
+
+    Vite's dev server doesn't set Content-Type for .vrm files,
+    causing Three.js GLTFLoader to fail. This endpoint serves them
+    with the proper `model/gltf-binary` Content-Type.
+    """
+    from pathlib import Path
+
+    from fastapi.responses import FileResponse, JSONResponse
+
+    vrm_path = Path(__file__).parent.parent.parent / "frontend" / "public" / "vrm" / filename
+    if not vrm_path.exists():
+        return JSONResponse(status_code=404, content={"detail": f"VRM file not found: {filename}"})
+    return FileResponse(
+        vrm_path,
+        media_type="model/gltf-binary",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
 
 
 @app.put("/characters/{character_id}/model")

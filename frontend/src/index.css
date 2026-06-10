@@ -303,14 +303,12 @@ body {
   overflow: hidden;
 }
 
-.live2d-canvas,
 .vrm-canvas-wrapper {
   display: block;
   width: 100%;
   height: 100%;
 }
 
-.live2d-canvas canvas,
 .vrm-canvas-wrapper canvas {
   display: block;
   width: 100% !important;
@@ -422,6 +420,29 @@ body {
 @keyframes typingPulse {
   0%, 100% { opacity: 0.3; }
   50% { opacity: 1; }
+}
+
+/* Streaming raw text with blinking cursor */
+.streaming-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.streaming-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  background: var(--accent);
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  animation: cursorBlink 0.8s step-end infinite;
+}
+
+@keyframes cursorBlink {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
 }
 
 .chat-box::-webkit-scrollbar {
@@ -2032,6 +2053,54 @@ body {
   border: 1px solid rgba(239, 68, 68, 0.3);
   color: #f87171;
   font-size: 13px;
+}
+
+/* ── Existing VRM model picker ─────────────────────────────────────────────── */
+
+.vrm-existing-section {
+  margin-bottom: 12px;
+}
+
+.vrm-existing-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.vrm-existing-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-align: left;
+  width: 100%;
+  font-size: 13px;
+  color: var(--text);
+}
+
+.vrm-existing-card:hover {
+  border-color: var(--accent);
+  background: rgba(124, 58, 237, 0.05);
+}
+
+.vrm-existing-card.active {
+  border-color: var(--accent);
+  background: rgba(124, 58, 237, 0.1);
+}
+
+.vrm-existing-name {
+  font-weight: 600;
+}
+
+.vrm-existing-file {
+  color: var(--text-muted);
+  font-size: 11px;
+  margin-left: auto;
 }
 
 /* ── Slider Row (reuse in form) ─────────────────────────────────────────── */

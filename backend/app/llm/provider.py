@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
 
 
 def get_openrouter_llm(
-    model: str = "openai/gpt-oss-120b:free",
+    model: str = "openai/gpt-oss-20b:free",
 ) -> ChatOpenAI:
     """OpenRouter — OpenAI-compatible, best quality free models."""
     return ChatOpenAI(
@@ -136,6 +136,8 @@ async def stream_with_fallback(
 
     Traces every LLM call to Langfuse when configured.
     """
+    import time as _time
+
     from app.observability import get_callbacks
 
     errors: list[str] = []
@@ -149,12 +151,22 @@ async def stream_with_fallback(
                 llm = factory()
                 logger.info("Streaming from %s (attempt %d/%d)", name, attempt + 1, max_retries)
                 chunk_count = 0
+                _first = True
+                _stream_t0 = _time.perf_counter()
                 async for chunk in llm.astream(
                     messages, config={"callbacks": get_callbacks()},
                 ):
+                    if _first:
+                        _ttft_ms = (_time.perf_counter() - _stream_t0) * 1000
+                        logger.info("⏱ LLM time-to-first-token: %.1fms (%s)", _ttft_ms, name)
+                        _first = False
                     chunk_count += 1
                     yield chunk
-                logger.info("Stream from %s complete: %d chunks", name, chunk_count)
+                _total_ms = (_time.perf_counter() - _stream_t0) * 1000
+                logger.info(
+                    "⏱ LLM stream complete: %d chunks, %.1fms total (%s)",
+                    chunk_count, _total_ms, name,
+                )
                 return  # Success — entire stream consumed
             except Exception as e:
                 error_str = str(e)

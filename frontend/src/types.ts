@@ -96,6 +96,11 @@ export interface DoneMessage {
   type: "done";
 }
 
+export interface RawTextMessage {
+  type: "raw_text";
+  text: string;
+}
+
 export interface ErrorMessage {
   type: "error";
   message: string;
@@ -124,6 +129,8 @@ export interface ChatMessage {
   emotion?: string;
   japanese?: string;
   english?: string;
+  /** True while the LLM is still streaming raw text for this message. */
+  isStreaming?: boolean;
 }
 
 // ── VRM Model types ──────────────────────────────────────────────────────────
@@ -168,6 +175,7 @@ export type ServerMessage =
   | AudioChunkMessage
   | TranscriptionMessage
   | DoneMessage
+  | RawTextMessage
   | ErrorMessage
   | CharacterChangedMessage
   | CharactersListMessage

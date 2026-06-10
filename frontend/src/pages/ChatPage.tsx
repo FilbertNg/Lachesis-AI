@@ -51,8 +51,8 @@ export function ChatPage() {
   // Amplitude for lip sync (used by VRM)
   const [amplitude, setAmplitude] = useState(0);
 
-  // VRM model URL — can be overridden by ModelSelector
-  const [modelUrl, setModelUrl] = useState<string>("/vrm/hana_default.vrm");
+  // VRM model URL — synced from active character, can be overridden by ModelSelector
+  const [modelUrl, setModelUrl] = useState<string>("");
   const [manualModelOverride, setManualModelOverride] = useState(false);
 
   // Model management hook
@@ -181,7 +181,16 @@ export function ChatPage() {
               }}
               onSetDefault={setDefaultModel}
             />
-            {/* Navigate to character creation */}
+            {/* Navigate to character creation/editing */}
+            {activeCharacter && (
+              <button
+                className="nav-create-btn"
+                onClick={() => navigate(`/edit/${activeCharacter.id}`)}
+                title={`Edit ${activeCharacter.name_en}`}
+              >
+                ✏️ Edit
+              </button>
+            )}
             <button
               className="nav-create-btn"
               onClick={() => navigate("/create")}

@@ -1,8 +1,8 @@
 /**
- * useCharacterCreate — Form state, validation, and submission for character creation.
+ * useCharacterCreate — Form state, validation, and submission for character creation/editing.
  *
- * Manages the full character form with smart defaults, auto-ID generation,
- * client-side validation, VRM model upload, and POST /characters submission.
+ * Supports both create mode (no editId) and edit mode (editId provided).
+ * In edit mode, loads existing character data from the backend.
  */
 import { useState, useCallback, useEffect } from "react";
 
@@ -118,15 +118,47 @@ function generateId(nameEn: string): string {
     .replace(/^-|-$/g, "");
 }
 
+/** Deep-clone a form object so nested objects are independent copies. */
+function cloneForm(f: CharacterFormData): CharacterFormData {
+  return {
+    ...f,
+    personality: {
+      ...f.personality,
+      catchphrases: [...f.personality.catchphrases],
+      traits: [...f.personality.traits],
+      emotional_tendencies: {
+        ...f.personality.emotional_tendencies,
+        primary: [...f.personality.emotional_tendencies.primary],
+        rare: [...f.personality.emotional_tendencies.rare],
+      },
+    },
+    likes: [...f.likes],
+    dislikes: [...f.dislikes],
+    relationship: { ...f.relationship },
+    tts: {
+      ...f.tts,
+      emotion_map: { ...f.tts.emotion_map },
+    },
+    vrm: {
+      ...f.vrm,
+      camera_offset: { ...f.vrm.camera_offset },
+    },
+    display: { ...f.display },
+  };
+}
+
 // ── Hook ───────────────────────────────────────────────────────────────────────
 
-export function useCharacterCreate() {
-  const [form, setForm] = useState<CharacterFormData>({ ...DEFAULT_FORM, tts: { ...DEFAULT_FORM.tts, emotion_map: { ...DEFAULT_EMOTION_MAP } } });
+export function useCharacterCreate(editId?: string | null) {
+  const isEditMode = !!editId;
+
+  const [form, setForm] = useState<CharacterFormData>(cloneForm(DEFAULT_FORM));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(isEditMode);
   const [existingIds, setExistingIds] = useState<Set<string>>(new Set());
-  const [idManuallyEdited, setIdManuallyEdited] = useState(false);
+  const [idManuallyEdited, setIdManuallyEdited] = useState(isEditMode);
 
   // Fetch existing character IDs for uniqueness check
   useEffect(() => {
@@ -138,18 +170,36 @@ export function useCharacterCreate() {
       .catch(() => { /* ignore — validation will catch on submit */ });
   }, []);
 
-  // Auto-generate ID from name_en
+  // In edit mode, load existing character data
   useEffect(() => {
-    if (!idManuallyEdited && form.name_en) {
+    if (!editId) return;
+    setLoading(true);
+    fetch(`/characters/${editId}`)
+      .then((r) => {
+        if (!r.ok) throw new Error(`Failed to load character: ${r.status}`);
+        return r.json();
+      })
+      .then((data: CharacterFormData) => {
+        setForm(cloneForm(data));
+        setIdManuallyEdited(true);
+      })
+      .catch((err) => {
+        setSubmitError(err instanceof Error ? err.message : "Failed to load character");
+      })
+      .finally(() => setLoading(false));
+  }, [editId]);
+
+  // Auto-generate ID from name_en (only in create mode)
+  useEffect(() => {
+    if (!idManuallyEdited && form.name_en && !isEditMode) {
       setForm((prev) => ({ ...prev, id: generateId(form.name_en) }));
     }
-  }, [form.name_en, idManuallyEdited]);
+  }, [form.name_en, idManuallyEdited, isEditMode]);
 
   // ── Updaters ────────────────────────────────────────────────────────────────
 
   const updateField = useCallback(<K extends keyof CharacterFormData>(key: K, value: CharacterFormData[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
-    // Clear error for this field
     setErrors((prev) => {
       const next = { ...prev };
       delete next[key];
@@ -236,7 +286,8 @@ export function useCharacterCreate() {
       errs.id = "ID is required";
     } else if (!/^[a-z0-9-]+$/.test(form.id)) {
       errs.id = "Must be lowercase alphanumeric with hyphens only";
-    } else if (existingIds.has(form.id)) {
+    } else if (!isEditMode && existingIds.has(form.id)) {
+      // In edit mode, the existing ID is fine (it's this character's own ID)
       errs.id = `ID "${form.id}" already exists`;
     }
 
@@ -262,7 +313,7 @@ export function useCharacterCreate() {
 
     setErrors(errs);
     return Object.keys(errs).length === 0;
-  }, [form, existingIds]);
+  }, [form, existingIds, isEditMode]);
 
   // ── Submission ──────────────────────────────────────────────────────────────
 
@@ -273,15 +324,18 @@ export function useCharacterCreate() {
     setSubmitError(null);
 
     try {
-      const res = await fetch("/characters", {
-        method: "POST",
+      const url = isEditMode ? `/characters/${editId}` : "/characters";
+      const method = isEditMode ? "PUT" : "POST";
+
+      const res = await fetch(url, {
+        method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(form),
       });
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.detail || `Creation failed (${res.status})`);
+        throw new Error(data.detail || `${isEditMode ? "Update" : "Creation"} failed (${res.status})`);
       }
 
       return true;
@@ -291,26 +345,35 @@ export function useCharacterCreate() {
     } finally {
       setSubmitting(false);
     }
-  }, [form, validate]);
+  }, [form, validate, isEditMode, editId]);
 
   // ── Reset ───────────────────────────────────────────────────────────────────
 
   const reset = useCallback(() => {
-    setForm({
-      ...DEFAULT_FORM,
-      tts: { ...DEFAULT_FORM.tts, emotion_map: { ...DEFAULT_EMOTION_MAP } },
-      vrm: { ...DEFAULT_FORM.vrm, camera_offset: { ...DEFAULT_FORM.vrm.camera_offset } },
-    });
+    if (isEditMode && editId) {
+      // In edit mode, re-fetch the original data
+      fetch(`/characters/${editId}`)
+        .then((r) => r.json())
+        .then((data: CharacterFormData) => {
+          setForm(cloneForm(data));
+        })
+        .catch(() => { /* if refetch fails, just keep current */ });
+    } else {
+      setForm(cloneForm(DEFAULT_FORM));
+    }
     setErrors({});
     setSubmitError(null);
-    setIdManuallyEdited(false);
-  }, []);
+    setIdManuallyEdited(isEditMode);
+  }, [isEditMode, editId]);
 
   return {
     form,
     errors,
     submitting,
     submitError,
+    loading,
+    isEditMode,
+    editId: editId ?? null,
     existingIds,
     updateField,
     updatePersonality,

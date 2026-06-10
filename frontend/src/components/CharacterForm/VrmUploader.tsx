@@ -1,13 +1,20 @@
 /**
- * VrmUploader — Drag-and-drop zone for uploading .vrm model files.
+ * VrmUploader — VRM model selection and upload component.
  *
- * Accepts .vrm files, uploads via FormData to POST /models/upload,
- * and calls onUploaded with the server-returned URL.
+ * Provides two ways to set a VRM model:
+ *   1. Select from existing VRM files on disk (fetched from backend)
+ *   2. Upload a new .vrm file via drag-and-drop
  */
-import { useState, useRef, type DragEvent, type ChangeEvent } from "react";
+import { useState, useEffect, useRef, type DragEvent, type ChangeEvent } from "react";
+
+interface ExistingModel {
+  file: string;
+  name: string;
+  size?: number;
+}
 
 interface VrmUploaderProps {
-  /** Called after a successful upload with the model URL. */
+  /** Called when a model is selected or uploaded. */
   onUploaded: (url: string, filename: string) => void;
   /** Currently selected model URL (for display). */
   currentUrl?: string;
@@ -15,12 +22,30 @@ interface VrmUploaderProps {
 
 type UploadStatus = "idle" | "uploading" | "success" | "error";
 
+const backendPort = import.meta.env.VITE_BACKEND_PORT || "8000";
+const API_URL = `http://localhost:${backendPort}`;
+
+function formatSize(bytes: number | undefined): string {
+  if (!bytes) return "";
+  if (bytes < 1024 * 1024) return `${Math.round((bytes ?? 0) / 1024)} KB`;
+  return `${((bytes ?? 0) / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 export function VrmUploader({ onUploaded, currentUrl }: VrmUploaderProps) {
   const [status, setStatus] = useState<UploadStatus>("idle");
   const [progress, setProgress] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const [existingModels, setExistingModels] = useState<ExistingModel[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  // Fetch existing VRM files from backend
+  useEffect(() => {
+    fetch(`${API_URL}/models`)
+      .then((r) => r.json())
+      .then((data: ExistingModel[]) => setExistingModels(data))
+      .catch(() => { /* ignore */ });
+  }, []);
 
   const uploadFile = async (file: File) => {
     if (!file.name.toLowerCase().endsWith(".vrm")) {
@@ -51,6 +76,12 @@ export function VrmUploader({ onUploaded, currentUrl }: VrmUploaderProps) {
       setStatus("success");
       setProgress(data.name || file.name);
       onUploaded(data.url, data.file);
+
+      // Refresh existing models list
+      fetch(`${API_URL}/models`)
+        .then((r) => r.json())
+        .then((d: ExistingModel[]) => setExistingModels(d))
+        .catch(() => { /* ignore */ });
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : "Upload failed");
       setStatus("error");
@@ -69,13 +100,52 @@ export function VrmUploader({ onUploaded, currentUrl }: VrmUploaderProps) {
     if (file) uploadFile(file);
   };
 
+  const handleSelectExisting = (model: ExistingModel) => {
+    setStatus("success");
+    setProgress(model.name);
+    onUploaded(`/vrm/${model.file}`, model.file);
+  };
+
   const extractFilename = (url?: string) => {
     if (!url) return "";
     return url.split("/").pop() || url;
   };
 
+  const currentFile = currentUrl?.replace("/vrm/", "") || "";
+
   return (
     <div className="vrm-uploader">
+      {/* Existing models selector */}
+      {existingModels.length > 0 && (
+        <div className="vrm-existing-section">
+          <label className="form-label" style={{ marginBottom: 4 }}>
+            Select existing model
+          </label>
+          <div className="vrm-existing-grid">
+            {existingModels.map((model) => (
+              <button
+                key={model.file}
+                type="button"
+                className={`vrm-existing-card ${model.file === currentFile ? "active" : ""}`}
+                onClick={() => handleSelectExisting(model)}
+              >
+                <span className="vrm-existing-name">{model.name}</span>
+                <span className="vrm-existing-file">
+                  {model.file}
+                  {model.size ? ` (${formatSize(model.size)})` : ""}
+                </span>
+                {model.file === currentFile && (
+                  <span className="badge badge-active" style={{ fontSize: 10 }}>
+                    ● Selected
+                  </span>
+                )}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* Upload zone */}
       <div
         className={`vrm-upload-zone ${dragOver ? "dragover" : ""} ${status === "success" ? "has-file" : ""}`}
         onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
@@ -95,7 +165,7 @@ export function VrmUploader({ onUploaded, currentUrl }: VrmUploaderProps) {
           <>
             <div className="vrm-upload-icon">📁</div>
             <div className="vrm-upload-text">
-              Drop a <code>.vrm</code> file here or click to browse
+              Or drop a <code>.vrm</code> file here to upload
             </div>
           </>
         )}
@@ -111,7 +181,7 @@ export function VrmUploader({ onUploaded, currentUrl }: VrmUploaderProps) {
           <>
             <div className="vrm-upload-icon">✅</div>
             <div className="vrm-upload-text">
-              Uploaded: <strong>{progress}</strong>
+              Using: <strong>{progress}</strong>
             </div>
           </>
         )}
@@ -122,7 +192,7 @@ export function VrmUploader({ onUploaded, currentUrl }: VrmUploaderProps) {
             <div className="vrm-upload-text">
               Current: <strong>{extractFilename(currentUrl)}</strong>
               <br />
-              <span className="vrm-upload-hint">Drop a new file to replace</span>
+              <span className="vrm-upload-hint">Drop a new file to replace, or select above</span>
             </div>
           </>
         )}

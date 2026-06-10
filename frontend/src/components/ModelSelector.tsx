@@ -1,16 +1,23 @@
 /**
- * ModelSelector — Browse and switch VRM models for the active character.
+ * ModelSelector — Browse and switch VRM models (file-based, not character-based).
  *
- * Expandable panel (accordion style, similar to TtsPacingPanel).
- * Shows all available VRM models from the manifest, allows switching
- * the active model, and setting a new default for the character.
+ * Expandable panel showing all VRM files that actually exist on disk.
+ * Click any model to switch. Set as default to persist across sessions.
  */
 import { useState } from "react";
 import type { VRMModelInfo } from "../hooks/useModels";
 import type { CharacterInfo } from "../types";
 
+/** Format bytes as human-readable string. */
+function formatSize(bytes: number | undefined): string {
+  if (!bytes) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
 interface ModelSelectorProps {
-  /** All available models from the manifest. */
+  /** All available models from the backend (dynamic filesystem scan). */
   models: VRMModelInfo[];
   /** Currently active character. */
   activeCharacter: CharacterInfo | null;
@@ -70,8 +77,8 @@ export function ModelSelector({
           </div>
 
           <p className="model-selector-description">
-            Choose a VRM model for <strong>{activeCharacter.name_en}</strong>.
-            Click to switch. Set as default to persist across sessions.
+            Available VRM files. Click to switch{activeCharacter ? ` for ${activeCharacter.name_en}` : ""}.
+            Set as default to persist across sessions.
           </p>
 
           {error && <div className="model-selector-error">{error}</div>}
@@ -92,7 +99,10 @@ export function ModelSelector({
                   }
                 >
                   <div className="model-card-name">{model.name}</div>
-                  <div className="model-card-file">{model.file}</div>
+                  <div className="model-card-file">
+                    {model.file}
+                    {model.size ? ` (${formatSize(model.size)})` : ""}
+                  </div>
                   <div className="model-card-badges">
                     {isActive && (
                       <span className="badge badge-active">● Active</span>
@@ -107,14 +117,13 @@ export function ModelSelector({
 
             {models.length === 0 && (
               <div className="model-empty">
-                No VRM models found. Add <code>.vrm</code> files to{" "}
-                <code>public/vrm/</code> and update{" "}
-                <code>models.json</code>.
+                No VRM files found. Add <code>.vrm</code> files to{" "}
+                <code>public/vrm/</code> or upload via the character editor.
               </div>
             )}
           </div>
 
-          {!isDefault && (
+          {!isDefault && activeCharacter && (
             <div className="model-actions">
               <button
                 className="model-set-default-btn"

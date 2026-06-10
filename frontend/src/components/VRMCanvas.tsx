@@ -39,6 +39,7 @@ interface VRMCanvasProps {
 
 /**
  * Renders a VRM avatar inside a responsive Three.js canvas.
+ * Shows a placeholder when no model URL is provided.
  */
 export function VRMCanvas({ modelUrl, emotion, amplitude }: VRMCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -50,7 +51,7 @@ export function VRMCanvas({ modelUrl, emotion, amplitude }: VRMCanvasProps) {
   const animFrameIdRef = useRef<number>(0);
   const amplitudeRef = useRef(amplitude);
 
-  const [loadError, setLoadError] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [loadProgress, setLoadProgress] = useState(0);
 
   // Keep amplitude ref fresh without re-creating the render loop
@@ -184,13 +185,14 @@ export function VRMCanvas({ modelUrl, emotion, amplitude }: VRMCanvasProps) {
         resetLipSync();
 
         setLoadProgress(100);
-        setLoadError(false);
+        setLoadError(null);
 
         animate();
       } catch (err) {
         console.error("[VRMCanvas] Failed to load model:", err);
         if (!destroyed) {
-          setLoadError(true);
+          const message = err instanceof Error ? err.message : String(err);
+          setLoadError(message);
         }
       }
     };
@@ -274,11 +276,28 @@ export function VRMCanvas({ modelUrl, emotion, amplitude }: VRMCanvasProps) {
   }, []);
 
   // ── Render ──────────────────────────────────────────────────────────────
-  if (loadError) {
+
+  // No model URL provided — show placeholder
+  if (!modelUrl) {
+    return (
+      <div className="avatar-fallback">
+        <span role="img" aria-label="avatar">{"🎭"}</span>
+        <p>No avatar model set</p>
+        <p className="hint">
+          Select a VRM model via the 🎭 button or character editor
+        </p>
+      </div>
+    );
+  }
+
+  if (loadError !== null) {
     return (
       <div className="avatar-fallback">
         <span role="img" aria-label="avatar">{"👧"}</span>
         <p>Avatar could not be loaded</p>
+        <p className="hint">
+          {loadError}
+        </p>
         <p className="hint">
           Check that the VRM file exists at <code>{modelUrl}</code>
         </p>

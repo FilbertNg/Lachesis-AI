@@ -5,6 +5,24 @@ const backendPort = import.meta.env.VITE_BACKEND_PORT || "8000";
 const WS_URL = `ws://localhost:${backendPort}/ws`;
 const API_URL = `http://localhost:${backendPort}`;
 
+/** Timing helpers for pipeline profiling. All times are performance.now() ms. */
+const timing = {
+  _marks: {} as Record<string, number>,
+  mark(name: string) {
+    this._marks[name] = performance.now();
+    console.log(`⏱ [FE] mark: ${name} → ${this._marks[name].toFixed(1)}ms`);
+  },
+  delta(from: string, to: string) {
+    const a = this._marks[from], b = this._marks[to];
+    if (a != null && b != null) {
+      const ms = b - a;
+      console.log(`⏱ [FE] ${from} → ${to} → ${ms.toFixed(1)}ms`);
+      return ms;
+    }
+    return null;
+  },
+};
+
 export interface UseWebSocketReturn {
   /** Full chat history (user + assistant messages). */
   chatHistory: ChatMessage[];
@@ -98,20 +116,60 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
       const data: ServerMessage = JSON.parse(event.data);
 
       switch (data.type) {
+        case "raw_text":
+          // Accumulate raw streaming text into a live assistant message.
+          // When a full sentence is parsed, the "sentence" handler will replace it.
+          setChatHistory((prev) => {
+            const last = prev[prev.length - 1];
+            if (last && last.role === "assistant" && last.isStreaming) {
+              // Append to existing streaming message
+              return [
+                ...prev.slice(0, -1),
+                { ...last, content: last.content + data.text },
+              ];
+            } else {
+              // Start a new streaming assistant message
+              return [
+                ...prev,
+                { role: "assistant" as const, content: data.text, isStreaming: true },
+              ];
+            }
+          });
+          break;
+
         case "sentence":
+          timing.mark("fe_first_sentence");
           setCurrentEmotion(data.emotion);
           setSentences((prev) => [...prev, data]);
-          // Also add to chat history
-          setChatHistory((prev) => [
-            ...prev,
-            {
-              role: "assistant",
-              content: `EMO:${data.emotion}|JP:${data.japanese}|EN:${data.english}`,
-              emotion: data.emotion,
-              japanese: data.japanese,
-              english: data.english,
-            },
-          ]);
+          // Replace streaming message or add new sentence to chat history
+          setChatHistory((prev) => {
+            const last = prev[prev.length - 1];
+            if (last && last.role === "assistant" && last.isStreaming) {
+              // Replace the streaming message with the parsed sentence
+              return [
+                ...prev.slice(0, -1),
+                {
+                  role: "assistant" as const,
+                  content: `EMO:${data.emotion}|JP:${data.japanese}|EN:${data.english}`,
+                  emotion: data.emotion,
+                  japanese: data.japanese,
+                  english: data.english,
+                  isStreaming: false,
+                },
+              ];
+            } else {
+              return [
+                ...prev,
+                {
+                  role: "assistant" as const,
+                  content: `EMO:${data.emotion}|JP:${data.japanese}|EN:${data.english}`,
+                  emotion: data.emotion,
+                  japanese: data.japanese,
+                  english: data.english,
+                },
+              ];
+            }
+          });
           break;
 
         case "emotion":
@@ -123,10 +181,26 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
           break;
 
         case "audio":
+          timing.mark("fe_first_audio");
           setAudioChunk(data.data);
           break;
 
         case "done":
+          timing.mark("fe_done");
+          timing.delta("fe_send", "fe_done");
+          timing.delta("fe_send", "fe_first_sentence");
+          timing.delta("fe_first_sentence", "fe_first_audio");
+          // Finalize any remaining streaming message
+          setChatHistory((prev) => {
+            const last = prev[prev.length - 1];
+            if (last && last.role === "assistant" && last.isStreaming) {
+              return [
+                ...prev.slice(0, -1),
+                { ...last, isStreaming: false },
+              ];
+            }
+            return prev;
+          });
           setIsStreaming(false);
           fetchConversations();
           break;
@@ -227,6 +301,8 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
     setLastTranscription(null);
     setAudioChunk(null);
     setIsStreaming(true);
+    timing._marks = {}; // Reset timing for new request
+    timing.mark("fe_send");
     wsRef.current?.send(JSON.stringify({ type: "text", text, agent: useAgent }));
   }, []);
 

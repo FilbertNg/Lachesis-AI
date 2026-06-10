@@ -21,6 +21,7 @@ export function AudioPlayer({ audioChunk, onAmplitude }: AudioPlayerProps) {
   const isPlayingRef = useRef(false);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animFrameRef = useRef<number>(0);
+  const chunkCounterRef = useRef(0);
 
   // Initialize AudioContext on first use
   const getAudioContext = useCallback(() => {
@@ -80,6 +81,7 @@ export function AudioPlayer({ audioChunk, onAmplitude }: AudioPlayerProps) {
 
     const base64Audio = queueRef.current.shift()!;
     const ctx = getAudioContext();
+    const chunkIdx = chunkCounterRef.current++;
 
     try {
       // Resume context if suspended (browser autoplay policy)
@@ -87,15 +89,21 @@ export function AudioPlayer({ audioChunk, onAmplitude }: AudioPlayerProps) {
         await ctx.resume();
       }
 
+      const t0 = performance.now();
+
       // Decode base64 to ArrayBuffer
       const binaryString = atob(base64Audio);
       const bytes = new Uint8Array(binaryString.length);
       for (let i = 0; i < binaryString.length; i++) {
         bytes[i] = binaryString.charCodeAt(i);
       }
+      const decodeStart = performance.now();
 
       // Decode audio data
       const audioBuffer = await ctx.decodeAudioData(bytes.buffer);
+      const decodeEnd = performance.now();
+      const decodeMs = decodeEnd - decodeStart;
+      const base64Ms = decodeStart - t0;
 
       // Play through analyser for amplitude data
       const source = ctx.createBufferSource();
@@ -107,6 +115,11 @@ export function AudioPlayer({ audioChunk, onAmplitude }: AudioPlayerProps) {
         source.onended = () => resolve();
         source.start(0);
       });
+
+      const playMs = performance.now() - decodeEnd;
+      console.log(
+        `⏱ [AudioPlayer] chunk#${chunkIdx}: base64_decode=${base64Ms.toFixed(1)}ms, audio_decode=${decodeMs.toFixed(1)}ms, play=${playMs.toFixed(1)}ms, duration=${audioBuffer.duration.toFixed(2)}s`
+      );
 
       // Play next chunk in queue
       await playNext();

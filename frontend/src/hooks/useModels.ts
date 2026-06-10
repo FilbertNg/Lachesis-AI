@@ -1,29 +1,29 @@
 /**
  * useModels — VRM model listing, switching, and default management.
  *
- * Fetches the model manifest from /vrm/models.json and provides state
- * for switching the active model and persisting default model selections.
+ * Fetches available models from the backend API (which scans the
+ * filesystem for actual .vrm files), and provides state for switching
+ * the active model and persisting default model selections.
  */
 import { useState, useEffect, useCallback } from "react";
 
 const backendPort = import.meta.env.VITE_BACKEND_PORT || "8000";
 const API_URL = `http://localhost:${backendPort}`;
 
-/** Metadata for a single VRM model from the manifest. */
+/** Metadata for a single VRM model from the backend. */
 export interface VRMModelInfo {
-  /** Filename within /vrm/ directory (e.g. "hana_default.vrm"). */
+  /** Filename within /vrm/ directory (e.g. "carlotta.vrm"). */
   file: string;
   /** Human-readable display name. */
   name: string;
   /** Character IDs that use this as their default model. */
   characters: string[];
+  /** File size in bytes. */
+  size?: number;
 }
 
-/** Full model manifest loaded from /vrm/models.json. */
-export type ModelManifest = VRMModelInfo[];
-
 /**
- * Hook to load the VRM model manifest and manage model state.
+ * Hook to load available VRM models and manage model state.
  *
  * @param activeCharacterId  The currently active character ID (e.g. "hana").
  * @param currentModelUrl    The currently loaded model URL.
@@ -32,20 +32,20 @@ export function useModels(
   activeCharacterId: string | null,
   currentModelUrl: string,
 ) {
-  const [manifest, setManifest] = useState<ModelManifest>([]);
+  const [models, setModels] = useState<VRMModelInfo[]>([]);
   const [loading, setLoading] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  /** Load the model manifest from public/vrm/models.json. */
-  const loadManifest = useCallback(async () => {
+  /** Load available models from the backend (dynamic filesystem scan). */
+  const loadModels = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/vrm/models.json");
-      if (!res.ok) throw new Error(`Failed to load manifest: ${res.status}`);
-      const data: ModelManifest = await res.json();
-      setManifest(data);
+      const res = await fetch(`${API_URL}/models`);
+      if (!res.ok) throw new Error(`Failed to load models: ${res.status}`);
+      const data: VRMModelInfo[] = await res.json();
+      setModels(data);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Failed to load models");
     } finally {
@@ -55,8 +55,8 @@ export function useModels(
 
   // Auto-load on mount
   useEffect(() => {
-    loadManifest();
-  }, [loadManifest]);
+    loadModels();
+  }, [loadModels]);
 
   /** Get the URL for a model by its filename. */
   const getModelUrl = useCallback(
@@ -70,20 +70,10 @@ export function useModels(
     [],
   );
 
-  /** Find which models are available (all of them). */
-  const availableModels = manifest;
-
-  /** Find the default model for a given character. */
-  const getDefaultModel = useCallback(
-    (characterId: string): VRMModelInfo | undefined =>
-      manifest.find((m) => m.characters.includes(characterId)),
-    [manifest],
-  );
-
   /** Whether the currently loaded model is the default for the active character. */
   const isDefaultModel =
     activeCharacterId && currentModelUrl
-      ? manifest.some(
+      ? models.some(
           (m) =>
             m.characters.includes(activeCharacterId) &&
             getModelUrl(m.file) === currentModelUrl,
@@ -106,8 +96,8 @@ export function useModels(
         );
         if (!res.ok) throw new Error(`Failed to set default: ${res.status}`);
 
-        // Update local manifest to reflect the change
-        setManifest((prev) =>
+        // Update local state to reflect the change
+        setModels((prev) =>
           prev.map((m) => ({
             ...m,
             characters: m.characters.includes(characterId)
@@ -131,16 +121,15 @@ export function useModels(
   );
 
   return {
-    manifest,
-    availableModels,
+    models,
+    availableModels: models,
     loading,
     switching,
     error,
     isDefaultModel,
-    getDefaultModel,
     getModelUrl,
     getFileFromUrl,
     setDefaultModel,
-    refreshManifest: loadManifest,
+    refreshModels: loadModels,
   };
 }

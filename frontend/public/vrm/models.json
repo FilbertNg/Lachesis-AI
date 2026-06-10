@@ -1,5 +1,9 @@
 [
-  { "file": "hana_default.vrm", "name": "Sunny Chef", "characters": ["hana"] },
-  { "file": "yuki_default.vrm", "name": "Gentle Scholar", "characters": ["yuki"] },
-  { "file": "ren_default.vrm", "name": "Wandering Ronin", "characters": ["ren"] }
+  {
+    "file": "carlotta.vrm",
+    "name": "Carlotta",
+    "characters": [
+      "carlotta"
+    ]
+  }
 ]

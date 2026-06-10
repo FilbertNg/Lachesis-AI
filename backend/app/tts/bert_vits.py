@@ -179,9 +179,14 @@ class TTSEngine:
         Raises:
             httpx.HTTPError: If the API request fails.
         """
+        import time as _time
+
+        _t0 = _time.perf_counter()
+
         # Resolve style early using cached available styles
         available = await self._fetch_available_styles()
         style_name = self._resolve_style(emotion, style, available)
+        _resolve_ms = (_time.perf_counter() - _t0) * 1000
 
         client = await self._get_client()
         params = {
@@ -199,6 +204,7 @@ class TTSEngine:
             self.model, style_name, text[:80],
         )
 
+        _http_t0 = _time.perf_counter()
         resp = await client.get(
             f"{self.api_url}/voice",
             params=params,
@@ -219,9 +225,14 @@ class TTSEngine:
             )
 
         resp.raise_for_status()
+        _http_ms = (_time.perf_counter() - _http_t0) * 1000
 
         audio_bytes = resp.content
-        logger.info("TTS audio received: %d bytes for '%s'", len(audio_bytes), text[:50])
+        _total_ms = (_time.perf_counter() - _t0) * 1000
+        logger.info(
+            "⏱ TTS total=%.1fms (resolve=%.1fms, http=%.1fms), %d bytes for '%s'",
+            _total_ms, _resolve_ms, _http_ms, len(audio_bytes), text[:50],
+        )
         return audio_bytes
 
     async def synthesize_with_context(

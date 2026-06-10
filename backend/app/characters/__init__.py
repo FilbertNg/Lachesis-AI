@@ -187,11 +187,11 @@ def get_character(character_id: str | None = None) -> CharacterProfile:
     return CHARACTERS[DEFAULT_CHARACTER_ID]
 
 
-def create_character(data: dict[str, Any]) -> CharacterProfile:
-    """Validate, persist, and register a new character.
+def _build_and_validate_character(data: dict[str, Any], *, is_update: bool = False) -> tuple[dict[str, Any], list[str]]:
+    """Validate character data and build the full character object.
 
-    Raises ``ValueError`` on validation failure.
-    Returns the created ``CharacterProfile``.
+    If *is_update* is True, skips the "already exists" check for the ID.
+    Returns (full_data, errors).
     """
     errors: list[str] = []
 
@@ -201,7 +201,7 @@ def create_character(data: dict[str, Any]) -> CharacterProfile:
         errors.append("'id' is required")
     elif not _ID_RE.match(str(char_id)):
         errors.append("'id' must be lowercase alphanumeric with hyphens only")
-    elif str(char_id) in CHARACTERS:
+    elif not is_update and str(char_id) in CHARACTERS:
         errors.append(f"Character id '{char_id}' already exists")
 
     for field in ("name", "name_en", "tagline"):
@@ -249,7 +249,7 @@ def create_character(data: dict[str, Any]) -> CharacterProfile:
         errors.append(f"'display.color' must be hex #RRGGBB, got '{color}'")
 
     if errors:
-        raise ValueError("; ".join(errors))
+        return {}, errors
 
     # ── Build full character object with defaults ─────────────────────────
     full_data: dict[str, Any] = {
@@ -305,17 +305,46 @@ def create_character(data: dict[str, Any]) -> CharacterProfile:
         },
     }
 
-    # ── Persist to JSON file ──────────────────────────────────────────────
+    return full_data, []
+
+
+def _persist_and_register(full_data: dict[str, Any]) -> CharacterProfile:
+    """Write a character JSON file and register it in memory."""
+    char_id = full_data["id"]
     json_path = CHARACTERS_DIR / f"{char_id}.json"
     json_path.write_text(
         json.dumps(full_data, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
-    logger.info("Created character file: %s", json_path.name)
-
-    # ── Load into memory ──────────────────────────────────────────────────
     profile = CharacterProfile(full_data)
-    CHARACTERS[str(char_id)] = profile
-    logger.info("Registered new character: %s (%s)", profile.name, profile.id)
-
+    CHARACTERS[char_id] = profile
+    logger.info("Persisted character: %s (%s)", profile.name, profile.id)
     return profile
+
+
+def create_character(data: dict[str, Any]) -> CharacterProfile:
+    """Validate, persist, and register a new character.
+
+    Raises ``ValueError`` on validation failure.
+    """
+    full_data, errors = _build_and_validate_character(data, is_update=False)
+    if errors:
+        raise ValueError("; ".join(errors))
+    logger.info("Creating character: %s", full_data["id"])
+    return _persist_and_register(full_data)
+
+
+def update_character(data: dict[str, Any]) -> CharacterProfile:
+    """Validate, persist, and update an existing character.
+
+    Raises ``ValueError`` on validation failure.
+    Raises ``KeyError`` if the character doesn't exist.
+    """
+    char_id = data.get("id", "")
+    if char_id not in CHARACTERS:
+        raise KeyError(f"Character '{char_id}' not found")
+    full_data, errors = _build_and_validate_character(data, is_update=True)
+    if errors:
+        raise ValueError("; ".join(errors))
+    logger.info("Updating character: %s", full_data["id"])
+    return _persist_and_register(full_data)

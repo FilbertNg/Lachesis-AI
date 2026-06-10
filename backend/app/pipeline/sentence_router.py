@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 
 from app.llm.parser import ParsedSentence
 from app.tts.emotion_modulation import modulate
+from app.timing import Timer
 
 if TYPE_CHECKING:
     from fastapi import WebSocket
@@ -35,6 +36,7 @@ class SentenceRouter:
         tts_engine: TTSEngine,
         websocket: WebSocket,
         character_tts: dict | None = None,
+        timer: Timer | None = None,
     ) -> None:
         self.tts = tts_engine
         self.ws = websocket
@@ -42,6 +44,7 @@ class SentenceRouter:
         self.context_buffer: list[str] = []  # Accumulated JP text
         self._synthesis_tasks: list[asyncio.Task] = []
         self._audio_sequence: int = 0  # Monotonic counter for audio ordering
+        self._timer = timer
 
     async def dispatch(self, sentence: ParsedSentence) -> None:
         """Dispatch a single parsed sentence.
@@ -101,6 +104,9 @@ class SentenceRouter:
         style_weight: float = 1.0,
     ) -> None:
         """Synthesize text and send audio chunk to client."""
+        import time as _time
+
+        _t0 = _time.perf_counter()
         try:
             audio_bytes = await self.tts.synthesize_with_context(
                 text=text,
@@ -110,19 +116,21 @@ class SentenceRouter:
                 length=length,
                 style_weight=style_weight,
             )
+            _tts_ms = (_time.perf_counter() - _t0) * 1000
 
             # Encode as base64 and send with sequence number for client ordering
+            _enc_t0 = _time.perf_counter()
             audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
             await self.ws.send_json({
                 "type": "audio",
                 "data": audio_b64,
                 "sequence": sequence,
             })
+            _send_ms = (_time.perf_counter() - _enc_t0) * 1000
 
             logger.info(
-                "Sent audio chunk #%d: %d bytes for '%s' (length=%.2f, sdp=%.2f, style=%.2f)",
-                sequence, len(audio_bytes), text[:40],
-                length, sdp_ratio, style_weight,
+                "⏱ audio #%d: tts=%.1fms, encode+send=%.1fms, %d bytes for '%s'",
+                sequence, _tts_ms, _send_ms, len(audio_bytes), text[:40],
             )
 
         except Exception as e:

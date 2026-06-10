@@ -1,9 +1,10 @@
 /**
  * App — Root component with routing.
  *
- * Two routes:
- *   /       → ChatPage (main chat interface)
- *   /create → CharacterCreatePage (character creation form)
+ * Routes:
+ *   /            → ChatPage (main chat interface)
+ *   /create      → CharacterCreatePage (new character)
+ *   /edit/:id    → CharacterCreatePage (edit existing character)
  */
 import { Routes, Route } from "react-router-dom";
 import { ChatPage } from "./pages/ChatPage";
@@ -14,6 +15,7 @@ export default function App() {
     <Routes>
       <Route path="/" element={<ChatPage />} />
       <Route path="/create" element={<CharacterCreatePage />} />
+      <Route path="/edit/:id" element={<CharacterCreatePage />} />
     </Routes>
   );
 }

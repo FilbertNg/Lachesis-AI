@@ -88,6 +88,7 @@ backend/app/
   tts/emotion_modulation.py # Loads JSON deltas, applies + clamps per emotion
   tts/emotion_modulation.json # Editable delta table (length_add, sdp_add, style_mult)
   pipeline/sentence_router.py # Dispatches sentences to TTS + WebSocket with modulation
+  timing.py              # Pipeline latency profiling (Timer class, ⏱ logs)
   agent/graph.py        # LangGraph agent, accepts conversation_history
   observability/__init__.py # Langfuse: core client registered first
 backend/data/
@@ -127,10 +128,12 @@ frontend/public/vrm/
 - **Memory injection** — Memory block appended to system prompt in `handle_text_chat`, NOT in `build_system_prompt`. Facts extracted from user messages via regex patterns in `extractor.py`.
 - **Backend port** — Set `VITE_BACKEND_PORT` in root `.env`. Both backend (via `os.getenv`) and frontend (via Vite `import.meta.env` + `vite.config.ts` proxy) read from the same var. Change one number, both sides update.
 
-## Current LLM Models (2026-05-31)
+## Current LLM Models (2026-06-10)
 
-- Primary: `openai/gpt-oss-120b:free` via OpenRouter
-- Check https://openrouter.ai/collections/free-models for current availability
+- Primary: `openai/gpt-oss-20b:free` via OpenRouter (3.6B active, faster TTFT)
+- Fallback chain: OpenRouter → Groq → Gemini → Ollama
+- Free model list changes often — check `https://openrouter.ai/models?q=free`
+- Timing instrumentation: `app/timing.py` (Timer class), logs with `⏱` prefix
 
 ## Documentation
 
@@ -145,7 +148,8 @@ frontend/public/vrm/
 
 ## Change Log
 
-- **2026-06-08**: VRM avatar migration — Replaced pixi-live2d-display (2D, PixiJS v6) with @pixiv/three-vrm (3D, Three.js). Per-character VRM models (hana/yuki/ren each get unique model). Emotion→VRM expression mapping (7 emotions). Amplitude lip sync via `aa` expression. Programmatic idle animation (breathing, sway, auto-blink). Model selector panel with set-default persistence. Backend endpoints: `GET /models`, `PUT /characters/{id}/model`. Files: `VRMCanvas.tsx`, `ModelSelector.tsx`, `useModels.ts`, `lib/vrm.ts`, `models.json`. Removed: `Live2DCanvas.tsx`, `lib/live2d.ts`, `lib/audioUtils.ts`, `public/live2d/**`.
+- **2026-06-10**: Pipeline performance optimization — Added `app/timing.py` for latency profiling across the entire chat→LLM→TTS→audio chain. Switched primary LLM from gpt-oss-120b to gpt-oss-20b (3.6B active params, ~44% faster TTFT). Added `raw_text` streaming: frontend shows text immediately as LLM streams, before full `EMO:...|JP:...|EN:...` line is parsed (ChatBox shows streaming cursor). TTS style cache preloaded at startup (eliminates 658ms first-call overhead). Frontend `AudioPlayer.tsx` logs base64 decode + audio decode + play timing. Files: `timing.py`, modified `websocket.py`, `provider.py`, `bert_vits.py`, `sentence_router.py`, `main.py`, `useWebSocket.ts`, `ChatBox.tsx`, `AudioPlayer.tsx`, `types.ts`, `index.css`.
+- **2026-06-08**: VRM avatar migration — Replaced pixi-live2d-display (2D, PixiJS v6) with @pixiv/three-vrm (3D, Three.js). Per-character VRM models (hana/yuki/ren each get unique model). Emotion→VRM expression mapping (7 emotions). Amplitude lip sync via `aa` expression. Programmatic idle animation (breathing, sway, auto-blink). Model selector panel with set-default persistence. Backend endpoints: `GET /models`, `PUT /characters/{id}/model`. Files: `VRMCanvas.tsx`, `ModelSelector.tsx`, `useModels.ts`, `lib/vrm.ts`, `models.json`. Removed: `Live2DCanvas.tsx`, `lib/live2d.ts`, `lib/audioUtils.ts`, `public/live2d/**`.- **2026-06-08**: VRM avatar migration — Replaced pixi-live2d-display (2D, PixiJS v6) with @pixiv/three-vrm (3D, Three.js). Per-character VRM models (hana/yuki/ren each get unique model). Emotion→VRM expression mapping (7 emotions). Amplitude lip sync via `aa` expression. Programmatic idle animation (breathing, sway, auto-blink). Model selector panel with set-default persistence. Backend endpoints: `GET /models`, `PUT /characters/{id}/model`. Files: `VRMCanvas.tsx`, `ModelSelector.tsx`, `useModels.ts`, `lib/vrm.ts`, `models.json`. Removed: `Live2DCanvas.tsx`, `lib/live2d.ts`, `lib/audioUtils.ts`, `public/live2d/**`.
 - **2026-06-01**: Configurable backend port — `VITE_BACKEND_PORT` in root `.env` (default 8000). Backend reads via `os.getenv` in `if __name__` block. Frontend reads via Vite `envDir: ".."` + `import.meta.env`. `vite.config.ts` proxy uses `loadEnv` for same var. One place to change, both sides follow. Files: `.env`, `.env.example`, `main.py`, `vite.config.ts`, `useWebSocket.ts`, new `vite-env.d.ts`.
 - **2026-06-01**: Emotion-modulated TTS pacing — `emotion_modulation.json` delta table applied on top of character baseline params per-sentence. `style_weight` added to TTS API call. Character TTS params now actually threaded through (were dead config before). Frontend settings panel with sliders + save. REST endpoints `GET/PUT /tts/pacing` with hot-reload. Files: `tts/emotion_modulation.py` + `.json`, updated `bert_vits.py`, `sentence_router.py`, `websocket.py`, `main.py`. Frontend: `TtsPacingPanel.tsx`, `usePacingSettings.ts`.
 - **2026-06-01**: Persistent memory system Phase 1 — SQLite database with 4-layer memory (working, session summary, semantic facts, episodic), rule-based fact extraction from user messages, episode detection for emotional moments, session summary generation on disconnect, memory block injection into system prompt. Files: `backend/app/memory/` (6 new modules), modified `websocket.py` + `main.py`.
