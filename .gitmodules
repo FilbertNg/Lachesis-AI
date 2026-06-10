@@ -1,0 +1,4 @@
+[submodule "tts-server"]
+	path = tts-server
+	url = https://github.com/FilbertNg/Style-Bert-VITS2.git
+	branch = lachesis-ai-modification
