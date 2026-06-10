@@ -138,8 +138,8 @@ export function ChatPage() {
             >
               📋
             </button>
-            <h1 style={{
-              background: `linear-gradient(135deg, ${charColor}, var(--accent))`,
+            <h1 className="app-title" style={{
+              backgroundImage: `linear-gradient(135deg, ${charColor}, var(--accent))`,
               WebkitBackgroundClip: "text",
               backgroundClip: "text",
               WebkitTextFillColor: "transparent",
