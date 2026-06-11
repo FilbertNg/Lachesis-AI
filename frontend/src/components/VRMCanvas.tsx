@@ -147,33 +147,44 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
           if (!cam || !ctrl) return;
 
           const rect = renderer.domElement.getBoundingClientRect();
-          // Normalized device coordinates of cursor
-          const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
-          const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+          const mouseX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          const mouseY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
-          // Get world point under cursor at current target distance
+          // Current distance from camera to orbit target
           const distance = cam.position.distanceTo(ctrl.target);
-          const zoomAmount = e.deltaY * 0.003 * distance;
 
-          // Before zoom: world point under cursor
-          const before = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(cam);
-          const beforeDir = before.sub(cam.position).normalize();
-          const worldPoint = cam.position.clone().add(beforeDir.multiplyScalar(distance));
+          // Zoom factor: scroll up = zoom in (smaller distance), scroll down = zoom out
+          const zoomFactor = e.deltaY > 0 ? 1.08 : 0.92;
+          const newDistance = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, distance * zoomFactor));
 
-          // Apply zoom (move camera closer/farther from target)
-          const newDistance = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, distance + zoomAmount));
-          const moveDir = cam.position.clone().sub(ctrl.target).normalize();
-          cam.position.copy(ctrl.target.clone().add(moveDir.multiplyScalar(newDistance)));
+          // Find the world-space point under the cursor on the target plane
+          // Use a raycaster from the camera through the cursor
+          const ndc = new THREE.Vector2(mouseX, mouseY);
+          const raycaster = new THREE.Raycaster();
+          raycaster.setFromCamera(ndc, cam);
 
-          // After zoom: where does the same cursor NDC point now map to?
-          const after = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(cam);
-          const afterDir = after.sub(cam.position).normalize();
-          const newWorldPoint = cam.position.clone().add(afterDir.multiplyScalar(newDistance));
+          // The "target plane" is perpendicular to the camera-to-target direction
+          // at the target position
+          const camToTarget = ctrl.target.clone().sub(cam.position).normalize();
+          const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(camToTarget, ctrl.target);
+          const intersection = new THREE.Vector3();
+          raycaster.ray.intersectPlane(plane, intersection);
 
-          // Offset camera & target so cursor stays over the same world point
-          const offset = worldPoint.clone().sub(newWorldPoint);
-          cam.position.add(offset);
-          ctrl.target.add(offset);
+          if (intersection) {
+            // Shift the orbit target toward the cursor intersection point proportionally
+            // More shift when zooming in, less when zooming out
+            const mixRatio = 1 - (newDistance / distance);
+            const newTarget = ctrl.target.clone().lerp(intersection, mixRatio);
+
+            // Move camera to maintain the new distance from the new target
+            const direction = cam.position.clone().sub(ctrl.target).normalize();
+            cam.position.copy(newTarget.clone().add(direction.multiplyScalar(newDistance)));
+            ctrl.target.copy(newTarget);
+          } else {
+            // Fallback: simple zoom along camera-to-target axis
+            const direction = cam.position.clone().sub(ctrl.target).normalize();
+            cam.position.copy(ctrl.target.clone().add(direction.multiplyScalar(newDistance)));
+          }
 
           ctrl.update();
         };
