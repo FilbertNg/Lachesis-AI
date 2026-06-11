@@ -1,7 +1,7 @@
 """Memory prompt builder — assembles the memory block for system prompt injection.
 
-Retrieves relevant memories from the store and formats them into a
-concise text block that gets appended to the character's system prompt.
+Retrieves relevant memories from the store, filters by relevance and budget,
+and formats them into a concise text block in the character's perspective.
 """
 
 from __future__ import annotations
@@ -13,17 +13,20 @@ from app.memory import store
 
 logger = logging.getLogger(__name__)
 
+# Maximum characters for the entire memory block (~200 tokens)
+_MEMORY_CHAR_BUDGET = 800
+
 MEMORY_TEMPLATE = """\
 
-## Your Memories
+## Your Memories (as {character_name})
 
 {facts_section}\
 {summary_section}\
 {context_section}\
 {episodes_section}
 
-Remember: These are YOUR memories. Reference them naturally in conversation when relevant.
-Don't force references — only bring up memories when they naturally fit.
+Remember: These are YOUR memories of this person. Reference them naturally when relevant.
+Don't force references — only bring up memories when they naturally fit the conversation.
 """
 
 # ── Section formatters ──────────────────────────────────────────────────────
@@ -78,11 +81,12 @@ def load_memory_block(
     current_message: str = "",
     user_id: int = store.DEFAULT_USER_ID,
 ) -> MemoryBlock:
-    """Load all relevant memories for prompt injection.
+    """Load relevant memories for prompt injection.
 
+    Uses relevance-filtered facts instead of loading everything.
     This is a synchronous DB read — SQLite is fast enough for this.
     """
-    facts = store.get_all_facts(user_id)
+    facts = store.get_relevant_facts(current_message, limit=15, user_id=user_id)
     last_summary = store.get_last_session_summary(user_id)
     contexts = store.get_all_contexts(user_id)
     episodes = store.get_recent_episodes(limit=5, user_id=user_id)
@@ -100,7 +104,7 @@ def load_memory_block(
     )
 
     logger.info(
-        "Memory block loaded: %d facts, %s summary, %d contexts, %d episodes",
+        "Memory block loaded: %d facts (filtered), %s summary, %d contexts, %d episodes",
         len(facts),
         "has" if last_summary else "no",
         len(contexts),
@@ -110,29 +114,52 @@ def load_memory_block(
     return block
 
 
-def format_memory_block(block: MemoryBlock) -> str:
+def format_memory_block(
+    block: MemoryBlock,
+    character_name: str = "",
+) -> str:
     """Format a MemoryBlock into text for prompt injection.
 
     Returns empty string if there's nothing to inject.
+    Respects the character budget — trims low-priority facts if needed.
     """
     if block.is_empty:
         return ""
 
+    # Build each section
+    facts_section = _format_facts(block.facts)
+    summary_section = _format_summary(block.last_summary)
+    context_section = _format_context(block.active_contexts)
+    episodes_section = _format_episodes(block.recent_episodes)
+
+    # Trim facts if total exceeds budget (facts are lowest priority)
+    total = len(facts_section) + len(summary_section) + len(context_section) + len(episodes_section)
+    if total > _MEMORY_CHAR_BUDGET and facts_section:
+        # Keep cutting facts from the end until we fit
+        facts_list = block.facts
+        while total > _MEMORY_CHAR_BUDGET and len(facts_list) > 3:
+            facts_list = facts_list[:-1]
+            facts_section = _format_facts(facts_list)
+            total = len(facts_section) + len(summary_section) + len(context_section) + len(episodes_section)
+        logger.info("Memory trimmed to %d facts to fit budget", len(facts_list))
+
     return MEMORY_TEMPLATE.format(
-        facts_section=_format_facts(block.facts),
-        summary_section=_format_summary(block.last_summary),
-        context_section=_format_context(block.active_contexts),
-        episodes_section=_format_episodes(block.recent_episodes),
+        character_name=character_name or "you",
+        facts_section=facts_section,
+        summary_section=summary_section,
+        context_section=context_section,
+        episodes_section=episodes_section,
     )
 
 
 def get_memory_prompt_text(
     current_message: str = "",
     user_id: int = store.DEFAULT_USER_ID,
+    character_name: str = "",
 ) -> str:
     """One-call convenience: load and format memory for prompt injection.
 
     Returns the formatted text block (may be empty string if no memories).
     """
     block = load_memory_block(current_message, user_id)
-    return format_memory_block(block)
+    return format_memory_block(block, character_name=character_name)

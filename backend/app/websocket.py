@@ -18,7 +18,7 @@ from fastapi import WebSocket
 
 from app.characters import get_character, CHARACTERS
 from app.characters import CharacterProfile
-from app.llm.parser import parse_stream
+from app.llm.parser import parse_stream, try_recover_partial
 from app.llm.prompt import build_system_prompt
 from app.llm.provider import stream_with_fallback
 from app.memory import (
@@ -86,8 +86,15 @@ class SessionState:
         """Switch to a different character. Returns new character or None if invalid."""
         if character_id not in CHARACTERS:
             return None
+        old_name = self.character.name
         self.character = CHARACTERS[character_id]
-        # Keep history — the character change is reflected in the system prompt
+        # Insert a transition marker so the LLM knows the speaker changed
+        self.add_message(
+            "system",
+            f"[{old_name} has left. You are now {self.character.name}. "
+            f"Respond in YOUR voice from now on. "
+            f"Previous messages were from {old_name}.]",
+        )
         logger.info(
             "Switched to character: %s (%s)", self.character.name, self.character.id,
         )
@@ -186,7 +193,34 @@ async def _stream_line_buffer(
 
     # Flush any remaining content in the buffer
     if line_buffer.strip():
-        await _dispatch_sentences(line_buffer, websocket, router)
+        sentences = parse_stream(line_buffer)
+        if sentences:
+            for sentence in sentences:
+                if router:
+                    await router.dispatch(sentence)
+                else:
+                    await websocket.send_json({
+                        "type": "sentence",
+                        "emotion": sentence.emotion,
+                        "japanese": sentence.japanese,
+                        "english": sentence.english,
+                        "animation": sentence.animation,
+                    })
+        else:
+            # Try to recover from truncated lines (max_tokens cutoff)
+            recovered = try_recover_partial(line_buffer)
+            if recovered:
+                logger.info("Recovered truncated line: %s", recovered.japanese[:60])
+                if router:
+                    await router.dispatch(recovered)
+                else:
+                    await websocket.send_json({
+                        "type": "sentence",
+                        "emotion": recovered.emotion,
+                        "japanese": recovered.japanese,
+                        "english": recovered.english,
+                        "animation": recovered.animation,
+                    })
 
     return full_text
 
@@ -215,8 +249,10 @@ async def handle_text_chat(
     system_prompt = build_system_prompt(character)
     timer.mark("build_prompt")
 
-    # Inject memory block into system prompt
-    memory_text = get_memory_prompt_text(user_message, session.user_id)
+    # Inject memory block into system prompt (with character perspective + relevance filtering)
+    memory_text = get_memory_prompt_text(
+        user_message, session.user_id, character_name=character.name,
+    )
     if memory_text:
         system_prompt += memory_text
     timer.mark("memory_inject")
@@ -333,14 +369,15 @@ async def _handle_agent_mode(
     Returns the full assistant response text.
     """
     from app.agent.graph import stream_agent_response
-    from langchain_core.messages import HumanMessage
+    from langchain_core.messages import AIMessage, HumanMessage
 
-    # Convert history to LangChain message objects
+    # Convert history to LangChain message objects (including assistant messages)
     history_messages = []
     for msg in session.get_messages():
         if msg["role"] == "user":
             history_messages.append(HumanMessage(content=msg["content"]))
-        # Note: assistant messages would need AIMessage, skip for simplicity
+        elif msg["role"] == "assistant":
+            history_messages.append(AIMessage(content=msg["content"]))
 
     async def _agent_content_iter():
         async for text in stream_agent_response(user_message, conversation_history=history_messages):

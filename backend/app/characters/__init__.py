@@ -78,6 +78,16 @@ class CharacterProfile:
         return self.personality.get("emotional_tendencies", {})
 
     @property
+    def personality_frame(self) -> str:
+        """One-sentence psychological summary for prompt framing."""
+        return self.personality.get("frame", "")
+
+    @property
+    def example_dialogue(self) -> list[dict]:
+        """Few-shot example exchanges: list of {user, response} dicts."""
+        return self._data.get("example_dialogue", [])
+
+    @property
     def likes(self) -> list[str]:
         return self._data.get("likes", [])
 
@@ -209,6 +219,15 @@ def _build_and_validate_character(data: dict[str, Any], *, is_update: bool = Fal
         if not data.get(field):
             errors.append(f"'{field}' is required")
 
+    # Background and speaking style are essential for roleplay quality
+    if not data.get("background"):
+        errors.append("'background' is required — character needs a backstory")
+    if not isinstance(data.get("personality"), dict) or not data.get("personality", {}).get("speaking_style"):
+        errors.append("'personality.speaking_style' is required — character needs a voice")
+    relationship = data.get("relationship")
+    if isinstance(relationship, dict) and not relationship.get("attitude"):
+        errors.append("'relationship.attitude' is required — character needs a stance toward the user")
+
     # ── Personality ───────────────────────────────────────────────────────
     personality = data.get("personality", {})
     if not isinstance(personality, dict):
@@ -262,6 +281,7 @@ def _build_and_validate_character(data: dict[str, Any], *, is_update: bool = Fal
         "appearance": data.get("appearance", ""),
         "background": data.get("background", ""),
         "personality": {
+            "frame": personality.get("frame", ""),
             "traits": list(traits),
             "speaking_style": personality.get("speaking_style", ""),
             "catchphrases": list(personality.get("catchphrases", [])),
@@ -271,6 +291,7 @@ def _build_and_validate_character(data: dict[str, Any], *, is_update: bool = Fal
                 "description": tendencies.get("description", ""),
             },
         },
+        "example_dialogue": list(data.get("example_dialogue", [])),
         "likes": list(data.get("likes", [])),
         "dislikes": list(data.get("dislikes", [])),
         "relationship": {

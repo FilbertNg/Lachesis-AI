@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -42,9 +45,56 @@ def parse_sentence(line: str) -> ParsedSentence | None:
     return None
 
 
+def try_recover_partial(line: str) -> ParsedSentence | None:
+    """Attempt to recover a usable sentence from a truncated line.
+
+    Handles cases like:
+    - 'EMO:happy|JP:こんにちは|EN:Hel' (truncated EN)
+    - 'EMO:happy|JP:こんにちは' (missing EN entirely)
+    - 'EMO:happy|JP:こんにちは|EN:' (empty EN)
+
+    Returns None if the line is too broken to recover.
+    """
+    line = line.strip()
+    if not line.startswith("EMO:"):
+        return None
+
+    parts: dict[str, str] = {}
+    for segment in line.split("|"):
+        if ":" in segment:
+            key, _, value = segment.partition(":")
+            parts[key.strip()] = value.strip()
+
+    emotion = parts.get("EMO", "neutral")
+    japanese = parts.get("JP", "")
+    english = parts.get("EN", "")
+
+    if not japanese:
+        return None
+
+    # If EN is missing or truncated, use JP as fallback
+    if not english:
+        english = japanese
+
+    return ParsedSentence(
+        emotion=emotion,
+        japanese=japanese,
+        english=english,
+        animation=parts.get("ANIM"),
+    )
+
+
 def parse_stream(chunk: str) -> list[ParsedSentence]:
     """Parse a streaming chunk that may contain multiple lines.
 
     Splits on newlines and returns all successfully parsed sentences.
+    Logs lines that fail to parse for debugging.
     """
-    return [ps for line in chunk.split("\n") if (ps := parse_sentence(line))]
+    results = []
+    for line in chunk.split("\n"):
+        ps = parse_sentence(line)
+        if ps:
+            results.append(ps)
+        elif line.strip():
+            logger.debug("Unparseable line dropped: %s", line[:100])
+    return results

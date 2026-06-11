@@ -175,6 +175,36 @@ def get_all_facts(
     ]
 
 
+def get_relevant_facts(
+    current_message: str = "",
+    limit: int = 15,
+    user_id: int = DEFAULT_USER_ID,
+) -> list[SemanticFact]:
+    """Get semantic facts ranked by relevance to the current message.
+
+    Uses simple keyword overlap scoring. Facts with more word overlap
+    with ``current_message`` are ranked higher. Falls back to recency
+    ordering for facts with no overlap.
+    """
+    all_facts = get_all_facts(user_id)
+    if not all_facts:
+        return []
+
+    # Tokenize current message for overlap scoring
+    msg_words = set(current_message.lower().split()) if current_message else set()
+
+    def _score(fact: SemanticFact) -> tuple[int, str]:
+        """Score: (keyword_overlap_count, updated_at for tiebreak)."""
+        if not msg_words:
+            return (0, fact.updated_at or "")
+        fact_words = set(fact.key_fact.lower().split())
+        overlap = len(msg_words & fact_words)
+        return (overlap, fact.updated_at or "")
+
+    scored = sorted(all_facts, key=_score, reverse=True)
+    return scored[:limit]
+
+
 def delete_fact(fact_id: int) -> None:
     """Delete a semantic fact by ID."""
     db = get_db()

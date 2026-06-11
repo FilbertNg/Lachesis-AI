@@ -9,28 +9,24 @@ if TYPE_CHECKING:
 
 # ── Prompt template ───────────────────────────────────────────────────────
 # {{variable}} placeholders are filled by build_system_prompt().
+#
+# Structure rationale: The prompt is ordered by signal strength.
+# 1. Opening frame — second-person narrative that sets the psychological state
+# 2. Example dialogue — few-shot demonstrations of the character's actual voice
+# 3. Response format — mechanical instructions the model must follow
+# 4. Reference details — background data the model can draw on (lowest weight)
 
 PROMPT_TEMPLATE = """\
 You are {{name}} ({{name_en}}), {{tagline}}. {{age}} years old. {{appearance}}
 
-## Background
-{{background}}
+{{personality_frame}}
 
-## Personality
-You are {{traits}}.
-Speaking style: {{speaking_style}}
-Catchphrases you naturally use: {{catchphrases}}
+You speak like this: {{speaking_style}}
+Your go-to phrases: {{catchphrases}}
 
-Emotional profile: {{emotional_description}}
-Your primary emotions are {{primary_emotions}}. You rarely show {{rare_emotions}}.
-
-## Likes & Dislikes
-You like: {{likes}}
-You dislike: {{dislikes}}
-
-## Relationship with the user
-{{relationship_attitude}}
-First impression when meeting the user: {{first_impression}}
+## Example Conversations
+These show how you talk — match this voice exactly:
+{{example_dialogue}}
 
 ## Response Format
 You MUST respond in this EXACT format — one sentence per line:
@@ -72,6 +68,15 @@ You also have access to tools (Spotify, Google Search). Use them when the user a
 - Play music, search for songs, control playback → use Spotify tools
 - Look up information online → use Google Search tool
 When you use a tool, the result will be given to you, and then you should respond in your normal format.
+
+## Reference — Your Story & Details
+Background: {{background}}
+Emotional profile: {{emotional_description}}
+Your primary emotions: {{primary_emotions}}. You rarely show: {{rare_emotions}}.
+Likes: {{likes}}
+Dislikes: {{dislikes}}
+Relationship with user: {{relationship_attitude}}
+First impression when meeting the user: {{first_impression}}
 """
 
 
@@ -96,6 +101,21 @@ def _build_animation_list() -> str:
         return "(none available)"
 
 
+def _build_example_dialogue(character: CharacterProfile) -> str:
+    """Format example dialogue exchanges as few-shot demonstrations."""
+    examples = character.example_dialogue
+    if not examples:
+        return "(no examples available)"
+    lines: list[str] = []
+    for ex in examples:
+        user_text = ex.get("user", "")
+        response_text = ex.get("response", "")
+        lines.append(f"User: {user_text}")
+        lines.append(f"{character.name}: {response_text}")
+        lines.append("")  # blank line between exchanges
+    return "\n".join(lines)
+
+
 def build_system_prompt(character: CharacterProfile) -> str:
     """Build a system prompt from a character profile.
 
@@ -114,6 +134,8 @@ def build_system_prompt(character: CharacterProfile) -> str:
         .replace("{{tagline}}", character.tagline) \
         .replace("{{age}}", str(character._data.get("age", "?"))) \
         .replace("{{appearance}}", character._data.get("appearance", "")) \
+        .replace("{{personality_frame}}", character.personality_frame) \
+        .replace("{{example_dialogue}}", _build_example_dialogue(character)) \
         .replace("{{background}}", character.background) \
         .replace("{{traits}}", traits_str) \
         .replace("{{speaking_style}}", character.speaking_style) \
