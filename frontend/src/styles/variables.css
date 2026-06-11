@@ -1,0 +1,22 @@
+:root {
+  --bg: #090812;
+  --surface: #141221;
+  --surface-hover: #1f1c30;
+  --text: #e0def4;
+  --text-muted: #7e7896;
+  --accent: #ea9a97;
+  --accent-hover: #d48683;
+  --border: #2b273f;
+  --radius: 12px;
+  --font: "Segoe UI", system-ui, -apple-system, sans-serif;
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.5);
+  --shadow-lg: 0 8px 24px rgba(0, 0, 0, 0.6);
+  --transition-fast: 150ms ease;
+  --transition-normal: 250ms ease;
+  --z-sidebar: 50;
+  --z-header: 40;
+  --z-settings: 30;
+  --z-overlay: 60;
+  --z-modal: 70;
+}

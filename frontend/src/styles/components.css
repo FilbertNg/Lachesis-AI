@@ -1,0 +1,66 @@
+/* ── Shared UI Components ─────────────────────────────────────────────────── */
+
+/* ── Badges ───────────────────────────────────────────────────────────── */
+
+.badge {
+  font-size: 0.6rem;
+  padding: 2px 7px;
+  border-radius: 10px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.badge-active {
+  background: rgba(234, 154, 151, 0.2);
+  color: var(--accent);
+  border: 1px solid rgba(234, 154, 151, 0.3);
+}
+
+.badge-default {
+  background: rgba(251, 191, 36, 0.12);
+  color: #fbbf24;
+  border: 1px solid rgba(251, 191, 36, 0.25);
+}
+
+/* ── Navigation Buttons ───────────────────────────────────────────────── */
+
+.nav-create-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.nav-create-btn:hover {
+  background: var(--accent);
+  color: #fff;
+}
+
+/* ── Status Messages ──────────────────────────────────────────────────── */
+
+.pacing-status,
+.pacing-error {
+  font-size: 0.75rem;
+  padding: 6px 8px;
+  border-radius: 6px;
+  margin-bottom: 8px;
+}
+
+.pacing-status {
+  color: var(--text-muted);
+}
+
+.pacing-error {
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.1);
+}
