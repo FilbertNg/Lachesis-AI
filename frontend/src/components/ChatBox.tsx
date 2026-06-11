@@ -60,7 +60,7 @@ export function ChatBox({ chatHistory, isStreaming }: ChatBoxProps) {
 
         // Fully parsed sentence
         return (
-          <div key={i} className="chat-bubble assistant-bubble" style={{ borderLeftColor: color }}>
+          <div key={i} className="chat-bubble assistant-bubble fade-in" style={{ borderLeftColor: color }}>
             {msg.emotion && (
               <span className="emotion-tag" style={{ color }}>
                 [{msg.emotion}]
@@ -73,10 +73,12 @@ export function ChatBox({ chatHistory, isStreaming }: ChatBoxProps) {
       })}
       {isStreaming && chatHistory.length > 0 &&
         chatHistory[chatHistory.length - 1]?.role === "user" && (
-          <div className="chat-bubble assistant-bubble typing">
-            <span className="typing-dots">
-              <span>●</span><span>●</span><span>●</span>
-            </span>
+          <div className="chat-bubble assistant-bubble fade-in">
+            <div className="typing-indicator">
+              <span className="typing-dot" />
+              <span className="typing-dot" />
+              <span className="typing-dot" />
+            </div>
           </div>
         )}
       <div ref={bottomRef} />

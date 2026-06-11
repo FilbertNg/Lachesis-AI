@@ -72,6 +72,7 @@ export interface UseWebSocketReturn {
 
 export function useWebSocket(url: string = WS_URL, initialCharacterId?: string): UseWebSocketReturn {
   const wsRef = useRef<WebSocket | null>(null);
+  const pendingUserMsgs = useRef<ChatMessage[]>([]);
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
   const [sentences, setSentences] = useState<SentenceMessage[]>([]);
   const [isConnected, setIsConnected] = useState(false);
@@ -123,27 +124,31 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
 
       switch (data.type) {
         case "raw_text":
-          // Accumulate raw streaming text into a live assistant message.
-          // When a full sentence is parsed, the "sentence" handler will replace it.
+          if (!data.text || !data.text.trim()) break;
           setChatHistory((prev) => {
-            const last = prev[prev.length - 1];
+            // Ensure pending user messages are in the history
+            let current = prev;
+            const pending = pendingUserMsgs.current;
+            if (pending.length > 0) {
+              pendingUserMsgs.current = [];
+              const missing = pending.filter(
+                (m) => !prev.some((p) => p.role === "user" && p.content === m.content)
+              );
+              if (missing.length > 0) current = [...prev, ...missing];
+            }
+
+            const last = current[current.length - 1];
             if (last && last.role === "assistant" && last.isStreaming) {
-              // Append to existing streaming message
-              return [
-                ...prev.slice(0, -1),
-                { ...last, content: last.content + data.text },
-              ];
+              return [...current.slice(0, -1), { ...last, content: last.content + data.text }];
             } else {
-              // Start a new streaming assistant message
-              return [
-                ...prev,
-                { role: "assistant" as const, content: data.text, isStreaming: true },
-              ];
+              return [...current, { role: "assistant" as const, content: data.text, isStreaming: true }];
             }
           });
           break;
 
         case "sentence":
+          // Guard: skip empty sentences
+          if (!data.japanese?.trim() && !data.english?.trim()) break;
           timing.mark("fe_first_sentence");
           setCurrentEmotion(data.emotion);
           if (data.animation) setCurrentAnimation(data.animation);
@@ -197,16 +202,20 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
           timing.delta("fe_send", "fe_done");
           timing.delta("fe_send", "fe_first_sentence");
           timing.delta("fe_first_sentence", "fe_first_audio");
-          // Finalize any remaining streaming message
           setChatHistory((prev) => {
-            const last = prev[prev.length - 1];
+            // Remove any lingering empty streaming messages
+            const cleaned = prev.filter((msg) => {
+              if (msg.role === "assistant" && msg.isStreaming && !msg.content?.trim()) {
+                return false;
+              }
+              return true;
+            });
+            // Finalize the last streaming message
+            const last = cleaned[cleaned.length - 1];
             if (last && last.role === "assistant" && last.isStreaming) {
-              return [
-                ...prev.slice(0, -1),
-                { ...last, isStreaming: false },
-              ];
+              return [...cleaned.slice(0, -1), { ...last, isStreaming: false }];
             }
-            return prev;
+            return cleaned;
           });
           setIsStreaming(false);
           setCurrentAnimation(null);
@@ -302,8 +311,9 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
 
   const sendText = useCallback((text: string, useAgent: boolean = false) => {
     if (!text.trim()) return;
-    // Add user message to chat history immediately
-    setChatHistory((prev) => [...prev, { role: "user", content: text }]);
+    const userMsg: ChatMessage = { role: "user", content: text };
+    pendingUserMsgs.current.push(userMsg);
+    setChatHistory((prev) => [...prev, userMsg]);
     setSentences([]);
     setCurrentEmotion("neutral");
     setCurrentAnimation(null);
