@@ -532,6 +532,54 @@ async def upload_vrma_animation(file: UploadFile) -> dict:
     }
 
 
+@app.put("/animations/{animation_id}")
+async def update_animation_metadata(animation_id: str, body: dict) -> dict:
+    """Update an animation's display name and/or description in the manifest.
+
+    Accepts: { "name": "New Name", "description": "When to use this animation." }
+    Updates ``animations.json`` in place.
+    """
+    import json as _json
+    from pathlib import Path
+
+    from fastapi.responses import JSONResponse
+
+    manifest_path = (
+        Path(__file__).parent.parent.parent
+        / "frontend" / "public" / "animation_vrma" / "animations.json"
+    )
+    if not manifest_path.exists():
+        return JSONResponse(status_code=404, content={"detail": "animations.json not found"})
+
+    try:
+        manifest = _json.loads(manifest_path.read_text(encoding="utf-8"))
+    except Exception:
+        return JSONResponse(status_code=500, content={"detail": "Failed to read animations.json"})
+
+    # Find the entry by id
+    entry = None
+    for e in manifest:
+        if e.get("id") == animation_id:
+            entry = e
+            break
+
+    if entry is None:
+        return JSONResponse(status_code=404, content={"detail": f"Animation '{animation_id}' not found"})
+
+    # Update fields
+    if "name" in body and body["name"]:
+        entry["name"] = str(body["name"])
+    if "description" in body:
+        entry["description"] = str(body["description"])
+
+    manifest_path.write_text(
+        _json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    logger.info("Updated animation metadata: %s", animation_id)
+    return {"status": "saved", "id": animation_id, "name": entry.get("name"), "description": entry.get("description")}
+
+
 # ── Conversation REST endpoints ─────────────────────────────────────────────
 
 

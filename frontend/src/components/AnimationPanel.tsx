@@ -1,9 +1,10 @@
 /**
- * AnimationPanel — Browse, test, and upload VRMA animations.
+ * AnimationPanel — Browse, test, upload, and edit VRMA animations.
  *
- * Expandable panel showing all VRMA animation files. Click to test-play
- * an animation on the current avatar. Includes drag-and-drop upload for
- * adding new animations.
+ * Expandable panel showing all VRMA animation files. Features:
+ *   - Click ▶ to test-play on current avatar
+ *   - Click description text to edit inline (saved to animations.json)
+ *   - Drag-and-drop upload for new .vrma files
  */
 import { useCallback, useEffect, useState } from "react";
 import type { AnimationInfo } from "../types";
@@ -32,6 +33,11 @@ export function AnimationPanel({ currentAnimation }: AnimationPanelProps) {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [testing, setTesting] = useState<string | null>(null);
+
+  // Inline editing state: animation ID being edited + draft text
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [saving, setSaving] = useState(false);
 
   // Fetch animation list from backend
   const fetchAnimations = useCallback(async () => {
@@ -77,8 +83,12 @@ export function AnimationPanel({ currentAnimation }: AnimationPanelProps) {
           throw new Error(data.detail || "Upload failed");
         }
 
-        // Refresh the list
+        const result = await res.json();
+
+        // Refresh the list, then auto-open description editor for the new animation
         await fetchAnimations();
+        setEditingId(result.id);
+        setEditDraft("");
       } catch (err) {
         setUploadError(err instanceof Error ? err.message : "Upload failed");
       } finally {
@@ -109,15 +119,50 @@ export function AnimationPanel({ currentAnimation }: AnimationPanelProps) {
     [handleUpload],
   );
 
-  // Test-play an animation by dispatching a custom event (VRMCanvas listens for it)
+  // Test-play an animation
   const testAnimation = useCallback((id: string) => {
     setTesting(id);
-    // Dispatch a custom event that ChatPage/VRMCanvas can listen to
     window.dispatchEvent(
       new CustomEvent("vrm-test-animation", { detail: { animationId: id } }),
     );
-    // Clear testing state after a reasonable time
     setTimeout(() => setTesting(null), 3000);
+  }, []);
+
+  // Start editing a description
+  const startEditing = useCallback((anim: AnimationInfo) => {
+    setEditingId(anim.id);
+    setEditDraft(anim.description || "");
+  }, []);
+
+  // Save edited description
+  const saveDescription = useCallback(
+    async (animationId: string) => {
+      setSaving(true);
+      try {
+        const res = await fetch(`${API_URL}/animations/${animationId}`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ description: editDraft }),
+        });
+        if (!res.ok) {
+          const data = await res.json();
+          throw new Error(data.detail || "Save failed");
+        }
+        setEditingId(null);
+        await fetchAnimations();
+      } catch (err) {
+        console.error("[AnimationPanel] Failed to save description:", err);
+      } finally {
+        setSaving(false);
+      }
+    },
+    [editDraft, fetchAnimations],
+  );
+
+  // Cancel editing
+  const cancelEditing = useCallback(() => {
+    setEditingId(null);
+    setEditDraft("");
   }, []);
 
   return (
@@ -143,7 +188,7 @@ export function AnimationPanel({ currentAnimation }: AnimationPanelProps) {
           </div>
 
           <p className="model-selector-description">
-            VRMA animations the LLM can trigger during conversation. Click ▶ to test.
+            Animations the LLM can trigger. Click ▶ to test. Click description to edit.
           </p>
 
           {uploadError && (
@@ -183,43 +228,97 @@ export function AnimationPanel({ currentAnimation }: AnimationPanelProps) {
               <div className="model-empty">Loading animations…</div>
             )}
 
-            {animations.map((anim) => (
-              <div
-                key={anim.file}
-                className={`model-card ${currentAnimation === anim.id ? "active" : ""}`}
-              >
-                <div className="model-card-name">
-                  {anim.name}
-                  {anim.size ? (
-                    <span style={{ opacity: 0.5, fontSize: 11, marginLeft: 6 }}>
-                      {formatSize(anim.size)}
-                    </span>
-                  ) : null}
-                </div>
+            {animations.map((anim) => {
+              const isEditing = editingId === anim.id;
+
+              return (
                 <div
-                  className="model-card-file"
-                  style={{ fontSize: 11, lineHeight: 1.3 }}
+                  key={anim.file}
+                  className={`model-card ${currentAnimation === anim.id ? "active" : ""}`}
                 >
-                  {anim.description || anim.id}
-                </div>
-                <div className="model-card-badges">
-                  <button
-                    className="anim-test-btn"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      testAnimation(anim.id);
-                    }}
-                    disabled={testing === anim.id}
-                    title={`Play ${anim.name}`}
-                  >
-                    {testing === anim.id ? "⏳" : "▶"}
-                  </button>
-                  {currentAnimation === anim.id && (
-                    <span className="badge badge-active">● Playing</span>
+                  <div className="model-card-name">
+                    {anim.name}
+                    {anim.size ? (
+                      <span style={{ opacity: 0.5, fontSize: 11, marginLeft: 6 }}>
+                        {formatSize(anim.size)}
+                      </span>
+                    ) : null}
+                  </div>
+
+                  {/* Description: editable inline */}
+                  {isEditing ? (
+                    <div className="anim-desc-editor">
+                      <textarea
+                        className="anim-desc-textarea"
+                        value={editDraft}
+                        onChange={(e) => setEditDraft(e.target.value)}
+                        placeholder="Describe when the LLM should use this animation…"
+                        rows={2}
+                        autoFocus
+                      />
+                      <div className="anim-desc-actions">
+                        <button
+                          className="anim-desc-save"
+                          disabled={saving}
+                          onClick={() => saveDescription(anim.id)}
+                        >
+                          {saving ? "⏳" : "💾 Save"}
+                        </button>
+                        <button
+                          className="anim-desc-cancel"
+                          onClick={cancelEditing}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div
+                      className="anim-desc-display"
+                      onClick={() => startEditing(anim)}
+                      title="Click to edit description"
+                    >
+                      {anim.description ? (
+                        <>{anim.description}</>
+                      ) : (
+                        <span className="anim-desc-empty">
+                          ✏️ Add description (LLM uses this to decide when to play)
+                        </span>
+                      )}
+                    </div>
                   )}
+
+                  <div className="model-card-badges">
+                    <button
+                      className="anim-test-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        testAnimation(anim.id);
+                      }}
+                      disabled={testing === anim.id}
+                      title={`Play ${anim.name}`}
+                    >
+                      {testing === anim.id ? "⏳" : "▶"}
+                    </button>
+                    {!isEditing && (
+                      <button
+                        className="anim-edit-btn"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          startEditing(anim);
+                        }}
+                        title="Edit description"
+                      >
+                        ✏️
+                      </button>
+                    )}
+                    {currentAnimation === anim.id && (
+                      <span className="badge badge-active">● Playing</span>
+                    )}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
 
             {!loading && animations.length === 0 && (
               <div className="model-empty">
