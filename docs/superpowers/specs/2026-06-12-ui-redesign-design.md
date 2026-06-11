@@ -307,9 +307,15 @@ All files import from `variables.css`. Import order managed in `main.tsx` or a r
 
 ---
 
+## Implementation Notes
+
+- **Character switching backend has been updated by another agent.** Before implementing any UI that touches character selection/switching, review the current state of `backend/app/websocket.py`, `backend/app/characters/__init__.py`, and the WebSocket protocol to understand the new flow. Align the frontend implementation with whatever the backend now expects.
+- **Character Selector in header may no longer be needed** as a mid-conversation switcher. The other agent's changes likely moved character switching to a "new conversation" flow. Verify before building UI for it.
+
+---
+
 ## Out of Scope
 
 - Mobile responsive design (future consideration)
-- Backend logic changes for character switching (handled by another agent)
 - Character creation flow (already exists, just moved to landing page)
 - Karaoke-style word highlighting in subtitles (nice-to-have, deferred)
