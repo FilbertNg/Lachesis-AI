@@ -81,7 +81,7 @@ def _build_animation_list() -> str:
     from pathlib import Path
 
     manifest_path = (
-        Path(__file__).parent.parent.parent
+        Path(__file__).parent.parent.parent.parent
         / "frontend" / "public" / "animation_vrma" / "animations.json"
     )
     if not manifest_path.exists():
