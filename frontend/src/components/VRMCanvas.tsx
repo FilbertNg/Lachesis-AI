@@ -121,9 +121,8 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
         sceneRef.current = scene;
 
         // --- Camera ---
-        // Use a fixed aspect ratio so the model doesn't stretch when panel resizes
-        const FIXED_ASPECT = 3 / 4; // portrait-ish, matches default panel proportions
-        const camera = new THREE.PerspectiveCamera(30, FIXED_ASPECT, 0.1, 20);
+        const aspect = container.clientWidth / container.clientHeight;
+        const camera = new THREE.PerspectiveCamera(30, aspect, 0.1, 20);
         camera.position.copy(DEFAULT_CAM_POS);
         camera.lookAt(DEFAULT_CAM_TARGET);
         cameraRef.current = camera;
@@ -378,16 +377,21 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
     }
   }, [animation]);
 
-  // ── Handle resize (renderer fills container, camera keeps fixed aspect) ─
+  // ── Handle resize ───────────────────────────────────────────────────────
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     const observer = new ResizeObserver(() => {
       const renderer = rendererRef.current;
-      if (!renderer || !container) return;
-      // Only update renderer size — camera aspect stays fixed
-      renderer.setSize(container.clientWidth, container.clientHeight);
+      const camera = cameraRef.current;
+      if (!renderer || !camera || !container) return;
+
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
     });
 
     observer.observe(container);
@@ -477,7 +481,7 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
 
       <div
         ref={containerRef}
-        style={{ width: "100%", height: "100%" }}
+        style={{ maxWidth: 480, width: "100%", height: "100%", margin: "0 auto" }}
       />
     </div>
   );
