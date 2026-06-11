@@ -12,14 +12,15 @@ class ParsedSentence:
     emotion: str
     japanese: str
     english: str
+    animation: str | None = None  # Optional VRMA animation ID (e.g. "greeting")
 
 
 def parse_sentence(line: str) -> ParsedSentence | None:
-    """Parse 'EMO:happy|JP:今日は！|EN:Hello!' into structured data.
+    """Parse 'EMO:happy|ANIM:greeting|JP:今日は！|EN:Hello!' into structured data.
 
     Returns None if the line does not match the expected format.
     Handles colons inside values correctly by only splitting on the first
-    colon of each segment.
+    colon of each segment.  The ``ANIM`` field is optional.
     """
     line = line.strip()
     if not line.startswith("EMO:"):
@@ -36,6 +37,7 @@ def parse_sentence(line: str) -> ParsedSentence | None:
             emotion=parts["EMO"],
             japanese=parts["JP"],
             english=parts["EN"],
+            animation=parts.get("ANIM"),
         )
     return None
 

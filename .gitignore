@@ -21,10 +21,15 @@ frontend/dist/
 # IDE
 .vscode/
 .idea/
-tts-server/
+.playwright-mcp/
+.claude/
+.superpowers/
 
 backend/data/lachesis.db.superpowers/
 backend/data/*.db-shm
 backend/data/*.db-wal
 backend/data/*.db
 character_models/*
+
+frontend/public/vrm/*
+frontend/public/animation_vrma/*

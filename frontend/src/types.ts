@@ -68,6 +68,8 @@ export interface CharacterInfo {
   catchphrases: string[];
   first_impression: string;
   model_url: string;
+  /** Y-axis rotation in radians to correct backward-facing models. */
+  rotation_y?: number;
 }
 
 export interface SentenceMessage {
@@ -75,6 +77,8 @@ export interface SentenceMessage {
   emotion: string;
   japanese: string;
   english: string;
+  /** Optional VRMA animation ID triggered by the LLM (e.g. "greeting"). */
+  animation?: string | null;
 }
 
 export interface EmotionMessage {
@@ -142,6 +146,21 @@ export interface VRMModelInfo {
   name: string;
   /** Character IDs that use this as their default model. */
   characters: string[];
+}
+
+// ── VRMA Animation types ────────────────────────────────────────────────────
+
+export interface AnimationInfo {
+  /** Filename within /animation_vrma/ directory. */
+  file: string;
+  /** Machine-readable ID used in the ANIM: protocol field. */
+  id: string;
+  /** Human-readable display name. */
+  name: string;
+  /** Description for the LLM prompt. */
+  description: string;
+  /** File size in bytes. */
+  size?: number;
 }
 
 // ── Conversation types ──────────────────────────────────────────────────────

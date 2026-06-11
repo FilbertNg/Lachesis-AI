@@ -1410,6 +1410,26 @@ body {
   display: flex;
   gap: 6px;
   margin-top: 6px;
+  align-items: center;
+}
+
+.anim-test-btn {
+  background: var(--accent);
+  color: white;
+  border: none;
+  border-radius: 4px;
+  padding: 2px 8px;
+  font-size: 0.7rem;
+  cursor: pointer;
+  transition: background 0.15s ease;
+  line-height: 1.4;
+}
+.anim-test-btn:hover:not(:disabled) {
+  background: var(--accent-hover, #6d28d9);
+}
+.anim-test-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .badge {

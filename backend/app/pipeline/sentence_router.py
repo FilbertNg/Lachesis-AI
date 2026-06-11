@@ -68,6 +68,7 @@ class SentenceRouter:
             "emotion": sentence.emotion,
             "japanese": sentence.japanese,
             "english": sentence.english,
+            "animation": sentence.animation,
         })
 
         # 3. Add to context buffer

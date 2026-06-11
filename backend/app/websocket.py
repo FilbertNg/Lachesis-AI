@@ -173,6 +173,7 @@ async def _stream_line_buffer(
                             "emotion": sentence.emotion,
                             "japanese": sentence.japanese,
                             "english": sentence.english,
+                            "animation": sentence.animation,
                         })
             continue
 

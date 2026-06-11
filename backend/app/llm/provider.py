@@ -43,7 +43,7 @@ def get_groq_llm(model: str = "qwen/qwen3-32b") -> ChatOpenAI:
     )
 
 
-def get_gemini_llm(model: str = "gemini-2.5-flash") -> ChatOpenAI:
+def get_gemini_llm(model: str = "gemini-3.1-flash-lite") -> ChatOpenAI:
     """Gemini via OpenAI-compatible endpoint.
 
     Note: For production, consider using langchain-google-genai directly.

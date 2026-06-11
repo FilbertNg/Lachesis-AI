@@ -54,12 +54,46 @@ Rules:
 - Keep responses concise (2-4 sentences typically)
 - Reference your background story, likes, and experiences naturally when relevant
 
+## Animations (optional)
+You can optionally trigger a full-body gesture by adding ANIM:<id> to a sentence.
+Format: EMO:<emotion>|ANIM:<animation_id>|JP:<text>|EN:<text>
+
+Available animations:
+{{animation_list}}
+
+Rules:
+- ANIM is OPTIONAL — only use it when contextually appropriate
+- Use at most ONE animation per response (pick the most fitting sentence)
+- Good examples: first greeting → ANIM:greeting, celebrating → ANIM:spin, introducing yourself → ANIM:show_full_body
+- Do NOT use animations for every sentence — most responses should have no ANIM
+
 ## Tools
 You also have access to tools (Spotify, Google Search). Use them when the user asks you to:
 - Play music, search for songs, control playback → use Spotify tools
 - Look up information online → use Google Search tool
 When you use a tool, the result will be given to you, and then you should respond in your normal format.
 """
+
+
+def _build_animation_list() -> str:
+    """Load animations.json and format for the LLM prompt."""
+    import json
+    from pathlib import Path
+
+    manifest_path = (
+        Path(__file__).parent.parent.parent
+        / "frontend" / "public" / "animation_vrma" / "animations.json"
+    )
+    if not manifest_path.exists():
+        return "(none available)"
+    try:
+        entries = json.loads(manifest_path.read_text(encoding="utf-8"))
+        return "\n".join(
+            f"- {e['id']}: {e.get('description', e.get('name', ''))}"
+            for e in entries
+        )
+    except Exception:
+        return "(none available)"
 
 
 def build_system_prompt(character: CharacterProfile) -> str:
@@ -90,7 +124,8 @@ def build_system_prompt(character: CharacterProfile) -> str:
         .replace("{{likes}}", likes_str) \
         .replace("{{dislikes}}", dislikes_str) \
         .replace("{{relationship_attitude}}", character.relationship.get("attitude", "")) \
-        .replace("{{first_impression}}", character.relationship.get("first_impression", ""))
+        .replace("{{first_impression}}", character.relationship.get("first_impression", "")) \
+        .replace("{{animation_list}}", _build_animation_list())
 
 
 # ── Backward compatibility ────────────────────────────────────────────────

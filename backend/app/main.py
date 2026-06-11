@@ -409,6 +409,129 @@ async def upload_vrm_model(file: UploadFile) -> dict:
     }
 
 
+# ── VRMA Animation endpoints ─────────────────────────────────────────────────
+
+
+@app.get("/animations")
+async def list_vrma_animations() -> list[dict]:
+    """List VRMA animation files with manifest metadata.
+
+    Scans ``frontend/public/animation_vrma/`` for ``*.vrma`` files and enriches
+    the results with metadata from ``animations.json`` (display name, description).
+    """
+    import json as _json
+    from pathlib import Path
+
+    anim_dir = Path(__file__).parent.parent.parent / "frontend" / "public" / "animation_vrma"
+
+    # Load manifest for metadata
+    manifest_path = anim_dir / "animations.json"
+    manifest_meta: dict[str, dict] = {}
+    if manifest_path.exists():
+        try:
+            for entry in _json.loads(manifest_path.read_text(encoding="utf-8")):
+                manifest_meta[entry.get("file", "")] = entry
+        except Exception:
+            pass
+
+    # Scan filesystem for actual .vrma files
+    animations: list[dict] = []
+    for vrma_file in sorted(anim_dir.glob("*.vrma")):
+        filename = vrma_file.name
+        meta = manifest_meta.get(filename, {})
+        animations.append({
+            "file": filename,
+            "id": meta.get("id", filename.replace(".vrma", "")),
+            "name": meta.get("name") or filename.replace(".vrma", "").replace("_", " ").replace("-", " ").title(),
+            "description": meta.get("description", ""),
+            "size": vrma_file.stat().st_size,
+        })
+
+    return animations
+
+
+@app.get("/animation/{filename:path}")
+async def serve_vrma_file(filename: str):
+    """Serve VRMA animation files with correct MIME type."""
+    from pathlib import Path
+
+    from fastapi.responses import FileResponse, JSONResponse
+
+    vrma_path = Path(__file__).parent.parent.parent / "frontend" / "public" / "animation_vrma" / filename
+    if not vrma_path.exists():
+        return JSONResponse(status_code=404, content={"detail": f"VRMA file not found: {filename}"})
+    return FileResponse(
+        vrma_path,
+        media_type="model/gltf-binary",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
+
+@app.post("/animations/upload")
+async def upload_vrma_animation(file: UploadFile) -> dict:
+    """Upload a VRMA animation file and register it in the manifest.
+
+    Accepts multipart/form-data with a ``file`` field and optional ``name``/``description``.
+    Saves to ``frontend/public/animation_vrma/`` and updates ``animations.json``.
+    """
+    import json as _json
+    import re
+    from pathlib import Path
+
+    from fastapi.responses import JSONResponse
+
+    if not file.filename or not file.filename.lower().endswith(".vrma"):
+        return JSONResponse(status_code=400, content={"detail": "Only .vrma files are accepted"})
+
+    # Sanitize filename
+    safe_name = re.sub(r"[^\w.\-]", "_", file.filename)
+    anim_dir = Path(__file__).parent.parent.parent / "frontend" / "public" / "animation_vrma"
+    anim_dir.mkdir(parents=True, exist_ok=True)
+    dest = anim_dir / safe_name
+
+    try:
+        contents = await file.read()
+        dest.write_bytes(contents)
+        logger.info("Uploaded VRMA animation: %s (%d bytes)", safe_name, len(contents))
+    except Exception as e:
+        logger.error("Failed to save VRMA file: %s", e)
+        return JSONResponse(status_code=500, content={"detail": f"Failed to save file: {e}"})
+
+    # Derive id and display name from filename
+    anim_id = safe_name.replace(".vrma", "").lower().replace(" ", "_").replace("-", "_")
+    display_name = safe_name.replace(".vrma", "").replace("_", " ").replace("-", " ").title()
+
+    # Update animations.json manifest
+    manifest_path = anim_dir / "animations.json"
+    try:
+        if manifest_path.exists():
+            manifest = _json.loads(manifest_path.read_text(encoding="utf-8"))
+        else:
+            manifest = []
+
+        if not any(m.get("file") == safe_name for m in manifest):
+            manifest.append({
+                "file": safe_name,
+                "id": anim_id,
+                "name": display_name,
+                "description": "",
+            })
+            manifest_path.write_text(
+                _json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+                encoding="utf-8",
+            )
+            logger.info("Updated animations.json with: %s", safe_name)
+    except Exception as e:
+        logger.warning("Failed to update animations.json: %s", e)
+
+    return {
+        "status": "uploaded",
+        "file": safe_name,
+        "id": anim_id,
+        "name": display_name,
+    }
+
+
 # ── Conversation REST endpoints ─────────────────────────────────────────────
 
 

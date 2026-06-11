@@ -38,6 +38,8 @@ export interface UseWebSocketReturn {
   send: (data: object) => void;
   /** Current emotion from the latest message. */
   currentEmotion: string;
+  /** Current animation ID from the latest message (null if none). */
+  currentAnimation: string | null;
   /** Latest STT transcription text. */
   lastTranscription: string | null;
   /** Latest audio chunk (base64 WAV) for AudioPlayer. */
@@ -75,6 +77,7 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
   const [isConnected, setIsConnected] = useState(false);
   const [isStreaming, setIsStreaming] = useState(false);
   const [currentEmotion, setCurrentEmotion] = useState("neutral");
+  const [currentAnimation, setCurrentAnimation] = useState<string | null>(null);
   const [lastTranscription, setLastTranscription] = useState<string | null>(null);
   const [audioChunk, setAudioChunk] = useState<string | null>(null);
   const [activeCharacter, setActiveCharacter] = useState<CharacterInfo | null>(null);
@@ -140,6 +143,7 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
         case "sentence":
           timing.mark("fe_first_sentence");
           setCurrentEmotion(data.emotion);
+          if (data.animation) setCurrentAnimation(data.animation);
           setSentences((prev) => [...prev, data]);
           // Replace streaming message or add new sentence to chat history
           setChatHistory((prev) => {
@@ -202,6 +206,7 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
             return prev;
           });
           setIsStreaming(false);
+          setCurrentAnimation(null);
           fetchConversations();
           break;
 
@@ -298,6 +303,7 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
     setChatHistory((prev) => [...prev, { role: "user", content: text }]);
     setSentences([]);
     setCurrentEmotion("neutral");
+    setCurrentAnimation(null);
     setLastTranscription(null);
     setAudioChunk(null);
     setIsStreaming(true);
@@ -364,6 +370,7 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
     sendText,
     send,
     currentEmotion,
+    currentAnimation,
     lastTranscription,
     audioChunk,
     activeCharacter,

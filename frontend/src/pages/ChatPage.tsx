@@ -16,6 +16,7 @@ import { CharacterSelector } from "../components/CharacterSelector";
 import { ConversationSidebar } from "../components/ConversationSidebar";
 import { TtsPacingPanel } from "../components/TtsPacingPanel";
 import { ModelSelector } from "../components/ModelSelector";
+import { AnimationPanel } from "../components/AnimationPanel";
 
 /** Supported voice input languages with BCP-47 codes. */
 const VOICE_LANGUAGES = [
@@ -33,6 +34,7 @@ export function ChatPage() {
     isStreaming,
     sendText,
     currentEmotion,
+    currentAnimation,
     audioChunk,
     activeCharacter,
     characters,
@@ -65,11 +67,14 @@ export function ChatPage() {
   } = useModels(activeCharacter?.id ?? null, modelUrl);
 
   // Sync model URL with active character's default (unless user manually switched)
+  // Only set if the VRM file actually exists on disk (validated against /models)
   useEffect(() => {
-    if (!manualModelOverride && activeCharacter?.model_url) {
-      setModelUrl(activeCharacter.model_url);
+    if (!manualModelOverride && activeCharacter?.model_url && availableModels.length > 0) {
+      const file = activeCharacter.model_url.replace("/vrm/", "");
+      const exists = availableModels.some((m) => m.file === file);
+      setModelUrl(exists ? activeCharacter.model_url : "");
     }
-  }, [activeCharacter?.model_url, activeCharacter?.id, manualModelOverride]);
+  }, [activeCharacter?.model_url, activeCharacter?.id, manualModelOverride, availableModels]);
 
   // Reset manual override when character switches
   useEffect(() => {
@@ -78,6 +83,19 @@ export function ChatPage() {
 
   // Agent mode toggle
   const [useAgent, setUseAgent] = useState(false);
+
+  // Test animation from AnimationPanel (dispatched via custom event)
+  const [testAnimation, setTestAnimation] = useState<string | null>(null);
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const { animationId } = (e as CustomEvent).detail;
+      setTestAnimation(animationId);
+      // Clear after the animation has time to play
+      setTimeout(() => setTestAnimation(null), 3000);
+    };
+    window.addEventListener("vrm-test-animation", handler);
+    return () => window.removeEventListener("vrm-test-animation", handler);
+  }, []);
 
   // Voice input language
   const [voiceLang, setVoiceLang] = useState("en-US");
@@ -168,6 +186,7 @@ export function ChatPage() {
               🛠 {useAgent ? "ON" : "OFF"}
             </button>
             <TtsPacingPanel />
+            <AnimationPanel currentAnimation={currentAnimation} />
             <ModelSelector
               models={availableModels}
               activeCharacter={activeCharacter}
@@ -225,6 +244,8 @@ export function ChatPage() {
               modelUrl={modelUrl}
               emotion={currentEmotion}
               amplitude={amplitude}
+              rotationY={activeCharacter?.rotation_y}
+              animation={currentAnimation || testAnimation}
             />
             {/* Mic controls under avatar */}
             <div className="mic-area">

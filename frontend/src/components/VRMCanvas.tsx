@@ -20,6 +20,7 @@ import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import type { VRM } from "@pixiv/three-vrm";
 import {
   applyEmotion,
+  buildExpressionMap,
   resetEmotionCache,
   updateLipSync,
   resetLipSync,
@@ -27,6 +28,14 @@ import {
   startAutoBlink,
   stopAutoBlink,
 } from "../lib/vrm";
+import {
+  preloadVRMAAnimations,
+  retargetClipsForVRM,
+  updateMixer,
+  playAnimation,
+  isAnimationPlaying,
+  disposeMixer,
+} from "../lib/vrmAnimation";
 
 interface VRMCanvasProps {
   /** URL of the .vrm file (relative to public/, e.g. "/vrm/hana_default.vrm"). */
@@ -35,13 +44,17 @@ interface VRMCanvasProps {
   emotion: string;
   /** Audio amplitude 0–1 from AudioPlayer, used for lip sync. */
   amplitude: number;
+  /** Y-axis rotation in radians to fix models that face away from the camera. */
+  rotationY?: number;
+  /** VRMA animation ID to play (e.g. "greeting"), or null for none. */
+  animation?: string | null;
 }
 
 /**
  * Renders a VRM avatar inside a responsive Three.js canvas.
  * Shows a placeholder when no model URL is provided.
  */
-export function VRMCanvas({ modelUrl, emotion, amplitude }: VRMCanvasProps) {
+export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animation }: VRMCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -149,6 +162,16 @@ export function VRMCanvas({ modelUrl, emotion, amplitude }: VRMCanvasProps) {
         // Initialize spring bones
         vrm.springBoneManager?.reset();
 
+        // Detect available expressions and build emotion→expression mapping
+        buildExpressionMap(vrm);
+
+        // Fix VRM 0.x models that face away from the camera (auto-detects version)
+        VRMUtils.rotateVRM0(vrm);
+
+        // Pre-load VRMA animations (only runs once) and retarget to this VRM
+        await preloadVRMAAnimations();
+        retargetClipsForVRM(vrm);
+
         // Add to scene
         scene.add(vrm.scene);
         vrmRef.current = vrm;
@@ -165,10 +188,15 @@ export function VRMCanvas({ modelUrl, emotion, amplitude }: VRMCanvasProps) {
           const delta = clock.getDelta();
           const elapsed = clock.elapsedTime;
 
-          // Idle animation
-          updateIdleAnimation(vrm, elapsed);
+          // Update VRMA animation mixer
+          updateMixer(delta);
 
-          // Lip sync
+          // Only run idle animation when no VRMA clip is playing
+          if (!isAnimationPlaying()) {
+            updateIdleAnimation(vrm, elapsed);
+          }
+
+          // Lip sync (always active — independent of bone animation)
           updateLipSync(vrm, amplitudeRef.current);
 
           // Update VRM (spring bones, expressions, etc.)
@@ -210,6 +238,9 @@ export function VRMCanvas({ modelUrl, emotion, amplitude }: VRMCanvasProps) {
 
       // Stop blink timer
       stopAutoBlink();
+
+      // Dispose VRMA animation mixer
+      disposeMixer();
 
       // Reset caches
       resetEmotionCache();
@@ -253,6 +284,13 @@ export function VRMCanvas({ modelUrl, emotion, amplitude }: VRMCanvasProps) {
     if (!vrm) return;
     applyEmotion(vrm, emotion);
   }, [emotion]);
+
+  // ── Play animation when animation prop changes ─────────────────────────
+  useEffect(() => {
+    if (animation) {
+      playAnimation(animation);
+    }
+  }, [animation]);
 
   // ── Handle resize ───────────────────────────────────────────────────────
   useEffect(() => {

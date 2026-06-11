@@ -1,0 +1,42 @@
+{
+  "timestamp": "2026-06-10 21:48:42",
+  "message": "Hello! How are you today?",
+  "events": [
+    {
+      "time_ms": 8524,
+      "type": "emotion",
+      "emotion": "happy"
+    },
+    {
+      "time_ms": 8525,
+      "type": "sentence",
+      "emotion": "happy",
+      "text": "おお！今日もめっちゃ元気やで！"
+    },
+    {
+      "time_ms": 9388,
+      "type": "audio",
+      "size_bytes": 58383
+    },
+    {
+      "time_ms": 9393,
+      "type": "done"
+    }
+  ],
+  "backend_logs": [
+    "21:48:40 | INFO    | app.llm.provider               | ⏱ LLM time-to-first-token: 4943.0ms (OpenRouter)",
+    "21:48:42 | INFO    | app.llm.provider               | ⏱ LLM stream complete: 37 chunks, 6331.0ms total (OpenRouter)",
+    "21:48:42 | INFO    | app.tts.bert_vits              | ⏱ TTS total=860.6ms (resolve=0.0ms, http=860.5ms), 175148 bytes for 'おお！今日もめっちゃ元気やで！'",
+    "21:48:42 | INFO    | app.pipeline.sentence_router   | ⏱ audio #0: tts=860.9ms, encode+send=3.2ms, 175148 bytes for 'おお！今日もめっちゃ元気やで！'",
+    "21:48:42 | INFO    | timing                         | ⏱ [b336d622] TOTAL → 9386.7ms",
+    "21:48:42 | INFO    | timing                         | ⏱ [b336d622] chat_enter → ensure_conversation → 5.7ms",
+    "21:48:42 | INFO    | timing                         | ⏱ [b336d622] ensure_conversation → build_prompt → 0.1ms",
+    "21:48:42 | INFO    | timing                         | ⏱ [b336d622] build_prompt → memory_inject → 1.2ms",
+    "21:48:42 | INFO    | timing                         | ⏱ [b336d622] memory_inject → llm_first_token → 7763.8ms",
+    "21:48:42 | INFO    | timing                         | ⏱ [b336d622] llm_first_token → first_sentence_parsed → 749.2ms",
+    "21:48:42 | INFO    | timing                         | ⏱ [b336d622] first_sentence_parsed → llm_complete → 353.1ms",
+    "21:48:42 | INFO    | timing                         | ⏱ [b336d622] llm_complete → tts_flush → 513.4ms",
+    "21:48:42 | INFO    | timing                         | ⏱ [b336d622] tts_flush → done_sent → 0.1ms",
+    "21:48:42 | INFO    | timing                         | ⏱ [b336d622] done_sent → chat_exit → 0.1ms"
+  ]
+}

@@ -152,6 +152,7 @@ class CharacterProfile:
             "catchphrases": self.catchphrases,
             "first_impression": self.relationship.get("first_impression", ""),
             "model_url": self.model_url,
+            "rotation_y": self.vrm.get("rotation_y", 0),
         }
 
 
@@ -295,6 +296,9 @@ def _build_and_validate_character(data: dict[str, Any], *, is_update: bool = Fal
             "display_name": data.get("vrm", {}).get("display_name", str(data["name_en"]))
             if isinstance(data.get("vrm"), dict)
             else str(data["name_en"]),
+            "rotation_y": float(data.get("vrm", {}).get("rotation_y", 0))
+            if isinstance(data.get("vrm"), dict)
+            else 0.0,
             "camera_offset": data.get("vrm", {}).get("camera_offset", {"x": 0, "y": 1.2, "z": 3.5})
             if isinstance(data.get("vrm"), dict)
             else {"x": 0, "y": 1.2, "z": 3.5},

@@ -1,14 +1,16 @@
-/** Frontend sentence parser — mirrors the backend EMO:...|JP:...|EN:... format. */
+/** Frontend sentence parser — mirrors the backend EMO:...|ANIM:...|JP:...|EN:... format. */
 
 export interface ParsedSentence {
   emotion: string;
   japanese: string;
   english: string;
+  animation?: string;
 }
 
 /**
- * Parse a single line in the format: EMO:happy|JP:こんにちは！|EN:Hello!
+ * Parse a single line in the format: EMO:happy|ANIM:greeting|JP:こんにちは！|EN:Hello!
  * Returns null if the line doesn't match the expected format.
+ * The ANIM field is optional.
  */
 export function parseSentence(line: string): ParsedSentence | null {
   const trimmed = line.trim();
@@ -24,7 +26,12 @@ export function parseSentence(line: string): ParsedSentence | null {
   }
 
   if (parts.EMO && parts.JP && parts.EN) {
-    return { emotion: parts.EMO, japanese: parts.JP, english: parts.EN };
+    return {
+      emotion: parts.EMO,
+      japanese: parts.JP,
+      english: parts.EN,
+      animation: parts.ANIM,
+    };
   }
   return null;
 }
