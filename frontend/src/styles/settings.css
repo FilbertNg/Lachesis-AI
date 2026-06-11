@@ -663,3 +663,213 @@
   color: #f87171;
   font-size: 13px;
 }
+
+/* ── Settings Overlay (new pattern for Task 10) ──────────────────────────── */
+
+.settings-overlay {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.settings-overlay-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+}
+
+.back-to-chat-btn {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  cursor: pointer;
+  padding: 6px 14px;
+  font-size: 0.85rem;
+  transition: all var(--transition-fast);
+}
+
+.back-to-chat-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--accent);
+}
+
+.settings-overlay-title {
+  font-size: 1rem;
+  color: var(--text);
+  margin: 0;
+}
+
+.settings-overlay-content {
+  flex: 1;
+  overflow-y: auto;
+  padding: 16px 20px;
+}
+
+/* Settings panel content sections */
+.settings-panel-content {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.settings-panel-header {
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-panel-header h3 {
+  font-size: 1rem;
+  margin: 0;
+  background: linear-gradient(135deg, var(--accent), #d4a5a4);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.settings-section {
+  margin-bottom: 20px;
+}
+
+.settings-section-title {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+  margin: 0 0 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.settings-section-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.setting-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 0;
+}
+
+.setting-row-inline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.setting-row label {
+  font-size: 0.85rem;
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* Toggle buttons */
+.toggle-btn {
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.toggle-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+
+.toggle-btn:hover:not(.active) {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+/* Language mode selector */
+.lang-mode-selector {
+  display: flex;
+  gap: 4px;
+}
+
+.lang-mode-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.lang-mode-btn.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: white;
+}
+
+.lang-mode-btn:hover:not(.active) {
+  border-color: var(--accent);
+}
+
+/* Settings save bar */
+.settings-save-bar {
+  padding: 16px 0 0;
+  border-top: 1px solid var(--border);
+}
+
+.settings-save-btn {
+  width: 100%;
+  padding: 10px;
+  border-radius: 8px;
+  border: none;
+  font-size: 0.95rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.settings-save-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+/* Pacing disabled state */
+.pacing-disabled-note {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  padding: 8px 0;
+}
+
+.pacing-emotions.disabled {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+/* Badge styles */
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.65rem;
+  font-weight: 600;
+}
+
+.badge-active {
+  background: var(--accent);
+  color: white;
+}
+
+.badge-default {
+  background: rgba(234, 154, 151, 0.15);
+  color: var(--accent);
+  border: 1px solid rgba(234, 154, 151, 0.3);
+}

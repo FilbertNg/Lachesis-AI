@@ -3,26 +3,29 @@
  *
  * This is the default route ("/") containing all chat UI, hooks, and state.
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useMemo } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { useSpeechRecognition } from "../hooks/useSpeechRecognition";
 import { useModels } from "../hooks/useModels";
+import { useSettingsPanel } from "../hooks/useSettingsPanel";
+import { useSubtitleSettings } from "../hooks/useSubtitleSettings";
 import { TextInput } from "../components/TextInput";
 import { ChatBox } from "../components/ChatBox";
 import { AudioPlayer } from "../components/AudioPlayer";
 import { VRMCanvas } from "../components/VRMCanvas";
-import { CharacterSelector } from "../components/CharacterSelector";
 import { ConversationSidebar } from "../components/ConversationSidebar";
-import { TtsPacingPanel } from "../components/TtsPacingPanel";
-import { ModelSelector } from "../components/ModelSelector";
-import { AnimationPanel } from "../components/AnimationPanel";
+import { AvatarSubtitleBar } from "../components/AvatarSubtitleBar";
+import { VoiceDisplayPanel } from "../components/VoiceDisplayPanel";
+import { AnimationPanelContent } from "../components/AnimationPanelContent";
+import { ModelSelectorContent } from "../components/ModelSelectorContent";
+import { SettingsOverlay } from "../components/SettingsOverlay";
+import { UnsavedChangesModal } from "../components/UnsavedChangesModal";
 
 /** Supported voice input languages with BCP-47 codes. */
 const VOICE_LANGUAGES = [
   { code: "en-US", label: "EN", title: "English" },
   { code: "ja-JP", label: "JP", title: "日本語" },
-  { code: "id-ID", label: "ID", title: "Bahasa Indonesia" },
 ] as const;
 
 export function ChatPage() {
@@ -32,6 +35,7 @@ export function ChatPage() {
 
   const {
     chatHistory,
+    sentences,
     isConnected,
     isStreaming,
     sendText,
@@ -102,6 +106,18 @@ export function ChatPage() {
     return () => window.removeEventListener("vrm-test-animation", handler);
   }, []);
 
+  // Settings panel and subtitle hooks
+  const { activePanel, togglePanel, closePanel, isDirty, setDirty } = useSettingsPanel();
+  const subtitleSettings = useSubtitleSettings();
+
+  // Current subtitle for avatar display
+  const currentSubtitle = useMemo(() => {
+    if (!audioChunk || sentences.length === 0) return null;
+    const lastSentence = sentences[sentences.length - 1];
+    if (!lastSentence) return null;
+    return { japanese: lastSentence.japanese, english: lastSentence.english };
+  }, [audioChunk, sentences]);
+
   // Voice input language
   const [voiceLang, setVoiceLang] = useState("en-US");
 
@@ -170,57 +186,42 @@ export function ChatPage() {
               Lachesis AI
             </h1>
           </div>
-          <div className="status-bar">
+          <div className="header-center" style={{ display: "flex", alignItems: "center", gap: "8px", fontSize: "0.85rem" }}>
             <span className={`status-dot ${isConnected ? "connected" : "disconnected"}`} />
-            <span>{isConnected ? "Online" : "Offline"}</span>
-            {isStreaming && <span className="streaming-badge">Streaming...</span>}
-            {currentEmotion && currentEmotion !== "neutral" && (
-              <span className="emotion-badge">{currentEmotion}</span>
-            )}
-            <CharacterSelector
-              characters={characters}
-              activeCharacter={activeCharacter}
-              onSelect={switchCharacter}
-              disabled={isStreaming}
-            />
+            <span style={{ color: "var(--text-muted)" }}>{activeCharacter?.emoji} {activeCharacter?.name_en}</span>
+            {isStreaming && <span className="streaming-badge">Streaming</span>}
+          </div>
+          <div className="header-right" style={{ display: "flex", alignItems: "center", gap: "8px" }}>
             <button
-              className={`agent-toggle ${useAgent ? "active" : ""}`}
-              onClick={() => setUseAgent(!useAgent)}
-              title={useAgent ? "Agent mode ON" : "Agent mode OFF"}
-            >
-              🛠 {useAgent ? "ON" : "OFF"}
-            </button>
-            <TtsPacingPanel />
-            <AnimationPanel currentAnimation={currentAnimation} />
-            <ModelSelector
-              models={availableModels}
-              activeCharacter={activeCharacter}
-              currentModelUrl={modelUrl}
-              isDefault={isDefaultModel}
-              switching={modelSwitching}
-              error={modelError}
-              onSelectModel={(url) => {
-                setModelUrl(url);
-                setManualModelOverride(true);
-              }}
-              onSetDefault={setDefaultModel}
-            />
-            {/* Navigate to character creation/editing */}
+              className={`settings-toggle-btn ${activePanel === "animations" ? "active" : ""}`}
+              onClick={() => togglePanel("animations")}
+              title="Animations"
+            >🎬</button>
+            <button
+              className={`settings-toggle-btn ${activePanel === "models" ? "active" : ""}`}
+              onClick={() => togglePanel("models")}
+              title="Models"
+            >🎭</button>
+            <button
+              className={`settings-toggle-btn ${activePanel === "voice-display" ? "active" : ""}`}
+              onClick={() => togglePanel("voice-display")}
+              title="Voice & Display"
+            >🎙️</button>
             {activeCharacter && (
               <button
                 className="nav-create-btn"
                 onClick={() => navigate(`/edit/${activeCharacter.id}`)}
                 title={`Edit ${activeCharacter.name_en}`}
               >
-                ✏️ Edit
+                ✏️
               </button>
             )}
             <button
-              className="nav-create-btn"
-              onClick={() => navigate("/create")}
-              title="Create a new character"
+              className={`agent-toggle ${useAgent ? "active" : ""}`}
+              onClick={() => setUseAgent(!useAgent)}
+              title={useAgent ? "Agent mode ON" : "Agent mode OFF"}
             >
-              ✨ Create
+              🛠 {useAgent ? "ON" : "OFF"}
             </button>
           </div>
         </header>
@@ -243,7 +244,7 @@ export function ChatPage() {
         {/* Two-column layout: VRM avatar left, Chat right — resizable */}
         <div className="split-layout">
           {/* Left: VRM avatar */}
-          <div className="avatar-panel" style={{ width: avatarWidth }}>
+          <div className="avatar-panel" style={{ width: avatarWidth, position: "relative" }}>
             <AudioPlayer audioChunk={audioChunk} onAmplitude={setAmplitude} />
             <VRMCanvas
               modelUrl={modelUrl}
@@ -252,30 +253,11 @@ export function ChatPage() {
               rotationY={activeCharacter?.rotation_y}
               animation={currentAnimation || testAnimation}
             />
-            {/* Mic controls under avatar */}
-            <div className="mic-area">
-              <div className="lang-selector">
-                {VOICE_LANGUAGES.map((lang) => (
-                  <button
-                    key={lang.code}
-                    className={`lang-btn ${voiceLang === lang.code ? "active" : ""}`}
-                    onClick={() => setVoiceLang(lang.code)}
-                    title={lang.title}
-                    disabled={isListening}
-                  >
-                    {lang.label}
-                  </button>
-                ))}
-              </div>
-              <button
-                className={`mic-button ${isListening ? "recording" : ""}`}
-                onClick={handleMicToggle}
-                disabled={!speechAvailable || isStreaming}
-                title={isListening ? "Stop listening" : "Start voice input"}
-              >
-                {isListening ? "⏹" : "🎤"}
-              </button>
-            </div>
+            <AvatarSubtitleBar
+              currentText={currentSubtitle}
+              settings={subtitleSettings.settings}
+              onToggleVisibility={() => subtitleSettings.updateSettings({ enabled: !subtitleSettings.settings.enabled })}
+            />
           </div>
 
           {/* Resize handle */}
@@ -306,15 +288,51 @@ export function ChatPage() {
             }}
           />
 
-          {/* Right: Chat box */}
+          {/* Right: Chat box or Settings overlay */}
           <div className="chat-panel">
-            <ChatBox chatHistory={chatHistory} isStreaming={isStreaming} />
-            <TextInput
-              onSend={handleSend}
-              disabled={!isConnected}
-              externalValue={transcript}
-              isListening={isListening}
-            />
+            {activePanel ? (
+              <SettingsOverlay activePanel={activePanel} onClose={closePanel}>
+                {activePanel === "animations" && (
+                  <AnimationPanelContent currentAnimation={currentAnimation} />
+                )}
+                {activePanel === "models" && (
+                  <ModelSelectorContent
+                    models={availableModels}
+                    activeCharacter={activeCharacter}
+                    currentModelUrl={modelUrl}
+                    isDefault={isDefaultModel}
+                    switching={modelSwitching}
+                    error={modelError}
+                    onSelectModel={(url) => {
+                      setModelUrl(url);
+                      setManualModelOverride(true);
+                    }}
+                    onSetDefault={setDefaultModel}
+                  />
+                )}
+                {activePanel === "voice-display" && (
+                  <VoiceDisplayPanel
+                    subtitleSettings={subtitleSettings.settings}
+                    onSubtitleChange={subtitleSettings.updateSettings}
+                    onClose={closePanel}
+                  />
+                )}
+              </SettingsOverlay>
+            ) : (
+              <>
+                <ChatBox chatHistory={chatHistory} isStreaming={isStreaming} />
+                <TextInput
+                  onSend={handleSend}
+                  disabled={!isConnected}
+                  externalValue={transcript}
+                  isListening={isListening}
+                  voiceLang={voiceLang}
+                  onVoiceLangChange={setVoiceLang}
+                  onMicToggle={handleMicToggle}
+                  isMicAvailable={speechAvailable}
+                />
+              </>
+            )}
           </div>
         </div>
       </div>

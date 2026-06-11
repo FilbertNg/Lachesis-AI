@@ -64,3 +64,93 @@
   color: #ef4444;
   background: rgba(239, 68, 68, 0.1);
 }
+
+/* ── Unsaved Changes Modal ──────────────────────────────────────────────── */
+
+.unsaved-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  animation: fadeIn 0.15s ease;
+}
+
+.unsaved-modal {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 24px;
+  max-width: 400px;
+  width: 90%;
+  box-shadow: var(--shadow-lg);
+  animation: slideUp 0.2s ease;
+}
+
+.unsaved-modal-icon {
+  font-size: 2.5rem;
+  text-align: center;
+  margin-bottom: 12px;
+}
+
+.unsaved-modal-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  text-align: center;
+  margin: 0 0 20px;
+  color: var(--text);
+}
+
+.unsaved-modal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.unsaved-btn {
+  padding: 10px 16px;
+  border-radius: 8px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.unsaved-btn-discard {
+  background: transparent;
+  border: 1px solid #ef4444;
+  color: #ef4444;
+}
+
+.unsaved-btn-discard:hover {
+  background: rgba(239, 68, 68, 0.1);
+}
+
+.unsaved-btn-save {
+  background: var(--accent);
+  border: 1px solid var(--accent);
+  color: white;
+}
+
+.unsaved-btn-save:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.unsaved-btn-save:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.unsaved-btn-back {
+  background: var(--surface-hover);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.unsaved-btn-back:hover {
+  background: var(--surface);
+  border-color: var(--accent);
+}
