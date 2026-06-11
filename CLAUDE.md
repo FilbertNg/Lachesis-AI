@@ -117,10 +117,10 @@ frontend/public/
 - **Backend port** — Set `VITE_BACKEND_PORT` in root `.env`. Both sides read from same var.
 - **Animation manifest** — `animation_vrma/animations.json` has `id` (used in protocol), `name`, `description` (shown to LLM). Update when adding new VRMA files.
 
-## Current LLM Models (2026-06-10)
+## Current LLM Models (2026-06-12)
 
-- Primary: `openai/gpt-oss-20b:free` via OpenRouter (3.6B active, faster TTFT)
-- Fallback chain: OpenRouter → Groq → Gemini → Ollama
+- Primary: `gemini-3.1-flash-lite` via Gemini (fast inference)
+- Fallback chain: Gemini → Groq → OpenRouter → Ollama
 
 ## Documentation
 
@@ -134,6 +134,7 @@ frontend/public/
 
 ## Change Log
 
+- **2026-06-12**: Roleplay architecture overhaul. Prompt restructured as actor's script with few-shot examples (`example_dialogue` field) and personality framing (`personality.frame`). Memory system now uses relevance-filtered facts (keyword overlap scoring, 15-fact cap, 800-char budget) instead of bulk loading. Memory section includes character name for perspective. Agent mode now includes assistant message history (was previously dropped). Added `try_recover_partial()` parser for truncated max_tokens responses. Character switch inserts system transition message. Validation now requires `background`, `speaking_style`, `relationship.attitude`. Carlotta filled with frame/examples/speaking style. Files: `prompt.py`, `parser.py`, `websocket.py`, `store.py`, `prompt_builder.py`, `__init__.py`, all character JSONs.
 - **2026-06-11**: VRMA animation system — Installed `@pixiv/three-vrm-animation`. Added `ANIM:id` optional field to streaming protocol (`EMO:happy|ANIM:greeting|JP:...|EN:...`). LLM prompt includes available animations from manifest. Frontend pre-loads VRMA files, retargets per VRM model, plays via `AnimationMixer`. Idle pauses during animation; expressions/lip sync continue. `AnimationPanel.tsx` for browsing, testing, and uploading `.vrma` files. Replaced manual `rotation_y` with `VRMUtils.rotateVRM0()`. Backend endpoints: `GET /animations`, `POST /animations/upload`, `GET /animation/{filename}`. Files: `vrmAnimation.ts`, `AnimationPanel.tsx`, `parser.py`, `prompt.py`, `sentence_router.py`, `websocket.py`, `VRMCanvas.tsx`, `ChatPage.tsx`, `useWebSocket.ts`, `types.ts`, `sentenceParser.ts`, `main.py`, `animations.json`.
 - **2026-06-10**: File-based VRM selection + character editing fixes. Pipeline performance optimization (gpt-oss-20b, raw_text streaming, TTS cache preload).
 - **2026-06-08**: VRM avatar migration (three-vrm, per-character models, dynamic expression mapping, lip sync, idle animation, auto-blink).
