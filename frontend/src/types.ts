@@ -201,3 +201,14 @@ export type ServerMessage =
   | HistoryClearedMessage
   | ConversationCreatedMessage
   | ConversationLoadedMessage;
+
+// ── Subtitle Settings ────────────────────────────────────────────────────
+
+export interface SubtitleSettings {
+  /** Whether subtitles are shown on the avatar panel. */
+  enabled: boolean;
+  /** Which text to display: "jp", "en", or "both". */
+  languageMode: "jp" | "en" | "both";
+  /** Font size in pixels. */
+  fontSize: number;
+}

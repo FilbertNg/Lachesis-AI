@@ -4,7 +4,7 @@
  * This is the default route ("/") containing all chat UI, hooks, and state.
  */
 import { useCallback, useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useWebSocket } from "../hooks/useWebSocket";
 import { useSpeechRecognition } from "../hooks/useSpeechRecognition";
 import { useModels } from "../hooks/useModels";

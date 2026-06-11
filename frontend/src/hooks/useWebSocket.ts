@@ -61,7 +61,7 @@ export interface UseWebSocketReturn {
   /** Load a past conversation. */
   loadConversation: (id: string) => void;
   /** Start a new fresh conversation. */
-  newConversation: () => void;
+  newConversation: (characterId?: string) => void;
   /** Refresh conversation list from server. */
   fetchConversations: () => void;
   /** Delete a conversation by ID. Resets state if it was the active one. */
@@ -70,7 +70,7 @@ export interface UseWebSocketReturn {
   resetSession: () => void;
 }
 
-export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
+export function useWebSocket(url: string = WS_URL, initialCharacterId?: string): UseWebSocketReturn {
   const wsRef = useRef<WebSocket | null>(null);
   const [chatHistory, setChatHistory] = useState<ChatMessage[]>([]);
   const [sentences, setSentences] = useState<SentenceMessage[]>([]);
@@ -102,6 +102,9 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
       setIsConnected(true);
       console.log("[WS] Connected to", url);
       ws.send(JSON.stringify({ type: "get_characters" }));
+      if (initialCharacterId) {
+        ws.send(JSON.stringify({ type: "switch_character", character_id: initialCharacterId }));
+      }
       fetchConversations();
     };
 
@@ -328,8 +331,10 @@ export function useWebSocket(url: string = WS_URL): UseWebSocketReturn {
     wsRef.current?.send(JSON.stringify({ type: "load_conversation", conversation_id: id }));
   }, []);
 
-  const newConversation = useCallback(() => {
-    wsRef.current?.send(JSON.stringify({ type: "new_conversation" }));
+  const newConversation = useCallback((characterId?: string) => {
+    const msg: Record<string, unknown> = { type: "new_conversation" };
+    if (characterId) msg.character_id = characterId;
+    wsRef.current?.send(JSON.stringify(msg));
   }, []);
 
   const deleteConversation = useCallback((id: string) => {
