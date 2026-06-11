@@ -16,6 +16,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import type { VRM } from "@pixiv/three-vrm";
 import {
@@ -61,6 +62,7 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
   const clockRef = useRef<THREE.Clock | null>(null);
   const vrmRef = useRef<VRM | null>(null);
+  const controlsRef = useRef<OrbitControls | null>(null);
   const animFrameIdRef = useRef<number>(0);
   const amplitudeRef = useRef(amplitude);
 
@@ -109,6 +111,19 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
         camera.position.set(0, 1.2, 3.5);
         camera.lookAt(0, 0.9, 0);
         cameraRef.current = camera;
+
+        // --- OrbitControls (zoom, rotate, pan) ---
+        const controls = new OrbitControls(camera, renderer.domElement);
+        controls.target.set(0, 0.9, 0);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.08;
+        controls.minDistance = 1.5;
+        controls.maxDistance = 8;
+        controls.minPolarAngle = 0.2;
+        controls.maxPolarAngle = Math.PI / 1.8;
+        controls.enablePan = false;
+        controls.update();
+        controlsRef.current = controls;
 
         // --- Lights ---
         const dirLight = new THREE.DirectionalLight(0xffffff, Math.PI);
@@ -191,6 +206,9 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
           // Update VRMA animation mixer
           updateMixer(delta);
 
+          // Update orbit controls (needed for damping)
+          controls.update();
+
           // Only run idle animation when no VRMA clip is playing
           if (!isAnimationPlaying()) {
             updateIdleAnimation(vrm, elapsed);
@@ -241,6 +259,10 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
 
       // Dispose VRMA animation mixer
       disposeMixer();
+
+      // Dispose orbit controls
+      controlsRef.current?.dispose();
+      controlsRef.current = null;
 
       // Reset caches
       resetEmotionCache();

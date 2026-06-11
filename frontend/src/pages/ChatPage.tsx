@@ -57,6 +57,9 @@ export function ChatPage() {
   const [modelUrl, setModelUrl] = useState<string>("");
   const [manualModelOverride, setManualModelOverride] = useState(false);
 
+  // Resizable avatar panel width (px)
+  const [avatarWidth, setAvatarWidth] = useState(380);
+
   // Model management hook
   const {
     availableModels,
@@ -235,10 +238,10 @@ export function ChatPage() {
           </div>
         )}
 
-        {/* Two-column layout: VRM avatar left, Chat right */}
+        {/* Two-column layout: VRM avatar left, Chat right — resizable */}
         <div className="split-layout">
           {/* Left: VRM avatar */}
-          <div className="avatar-panel">
+          <div className="avatar-panel" style={{ width: avatarWidth }}>
             <AudioPlayer audioChunk={audioChunk} onAmplitude={setAmplitude} />
             <VRMCanvas
               modelUrl={modelUrl}
@@ -272,6 +275,34 @@ export function ChatPage() {
               </button>
             </div>
           </div>
+
+          {/* Resize handle */}
+          <div
+            className="panel-resize-handle"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              const startX = e.clientX;
+              const startWidth = avatarWidth;
+              document.body.style.cursor = "col-resize";
+              document.body.style.userSelect = "none";
+
+              const onMouseMove = (ev: MouseEvent) => {
+                const delta = ev.clientX - startX;
+                const newWidth = Math.max(280, Math.min(700, startWidth + delta));
+                setAvatarWidth(newWidth);
+              };
+
+              const onMouseUp = () => {
+                document.body.style.cursor = "";
+                document.body.style.userSelect = "";
+                window.removeEventListener("mousemove", onMouseMove);
+                window.removeEventListener("mouseup", onMouseUp);
+              };
+
+              window.addEventListener("mousemove", onMouseMove);
+              window.addEventListener("mouseup", onMouseUp);
+            }}
+          />
 
           {/* Right: Chat box */}
           <div className="chat-panel">

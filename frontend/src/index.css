@@ -278,8 +278,9 @@ body {
 
 /* Left panel: VRM avatar */
 .avatar-panel {
-  width: 380px;
-  min-width: 320px;
+  flex-shrink: 0;
+  min-width: 280px;
+  max-width: 700px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -291,7 +292,35 @@ body {
     rgba(124, 58, 237, 0.06) 0%,
     rgba(15, 15, 26, 0.9) 100%
   );
-  border-right: 1px solid var(--border);
+}
+
+/* Resize handle between avatar and chat */
+.panel-resize-handle {
+  width: 6px;
+  cursor: col-resize;
+  background: var(--border);
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+  position: relative;
+}
+.panel-resize-handle:hover,
+.panel-resize-handle:active {
+  background: var(--accent);
+}
+/* Visual grip dots on the handle */
+.panel-resize-handle::after {
+  content: "···";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) rotate(90deg);
+  font-size: 10px;
+  color: var(--text-muted, #666);
+  letter-spacing: 1px;
+  line-height: 1;
+}
+.panel-resize-handle:hover::after {
+  color: var(--accent);
 }
 
 /* Right panel: Chat */
