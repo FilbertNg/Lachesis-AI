@@ -23,6 +23,9 @@ export function AudioPlayer({ audioChunk, onAmplitude }: AudioPlayerProps) {
   const animFrameRef = useRef<number>(0);
   const chunkCounterRef = useRef(0);
 
+  /** Pause between sentences (ms) for natural speech rhythm. */
+  const INTER_SENTENCE_GAP_MS = 300;
+
   // Initialize AudioContext on first use
   const getAudioContext = useCallback(() => {
     if (!audioContextRef.current) {
@@ -120,6 +123,11 @@ export function AudioPlayer({ audioChunk, onAmplitude }: AudioPlayerProps) {
       console.log(
         `⏱ [AudioPlayer] chunk#${chunkIdx}: base64_decode=${base64Ms.toFixed(1)}ms, audio_decode=${decodeMs.toFixed(1)}ms, play=${playMs.toFixed(1)}ms, duration=${audioBuffer.duration.toFixed(2)}s`
       );
+
+      // Add inter-sentence gap for natural speech rhythm
+      if (queueRef.current.length > 0) {
+        await new Promise<void>((r) => setTimeout(r, INTER_SENTENCE_GAP_MS));
+      }
 
       // Play next chunk in queue
       await playNext();
