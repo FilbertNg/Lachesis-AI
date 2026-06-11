@@ -27,6 +27,8 @@ const VOICE_LANGUAGES = [
 
 export function ChatPage() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const initialCharacterId = searchParams.get("character") || undefined;
 
   const {
     chatHistory,
@@ -45,7 +47,7 @@ export function ChatPage() {
     loadConversation,
     newConversation,
     deleteConversation,
-  } = useWebSocket();
+  } = useWebSocket(undefined, initialCharacterId);
 
   // Sidebar toggle state
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -140,8 +142,8 @@ export function ChatPage() {
           setSidebarOpen(false);
         }}
         onNew={() => {
-          newConversation();
           setSidebarOpen(false);
+          navigate("/");
         }}
         onDelete={deleteConversation}
         onClose={() => setSidebarOpen(false)}
