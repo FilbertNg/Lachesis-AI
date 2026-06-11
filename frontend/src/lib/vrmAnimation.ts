@@ -152,11 +152,14 @@ export function retargetClipsForVRM(vrm: VRM): void {
 
 // ── Playback ─────────────────────────────────────────────────────────────────
 
+/** Handler for the mixer's 'finished' event (stored so we can remove it). */
+let finishHandler: ((e: any) => void) | null = null;
+
 /**
  * Play a named animation by ID.
  *
- * Stops any currently playing animation first, then starts the new one
- * with a fade-in transition. The clip plays once and auto-stops.
+ * Stops any currently playing animation first, then starts the new one.
+ * The clip plays once and auto-stops, properly cleaning up afterward.
  *
  * @returns The clip duration in seconds, or 0 if not found.
  */
@@ -172,16 +175,30 @@ export function playAnimation(animationId: string): number {
     return 0;
   }
 
-  // Fade out current animation if playing
+  // ── Stop ALL previous actions properly ──────────────────────────────────
+  // This is critical: clampWhenFinished can leave dead actions at weight 1.0
+  // fighting for bone control. We must fully stop and deactivate them.
   if (currentAction) {
-    currentAction.fadeOut(0.3);
+    currentAction.stop();       // Reset weight to 0 and deactivate
+    currentAction = null;
   }
 
-  // Play new animation once
+  // Belt-and-suspenders: stop every action on the mixer
+  mixer.stopAllAction();
+  playing = false;
+
+  // Remove old finish handler if present
+  if (finishHandler) {
+    mixer.removeEventListener("finished", finishHandler);
+    finishHandler = null;
+  }
+
+  // ── Play new animation ──────────────────────────────────────────────────
   const action = mixer.clipAction(clip.clip);
+  action.reset();                       // Reset to start, weight = 0
   action.setLoop(THREE.LoopOnce, 1);
   action.clampWhenFinished = true;
-  action.fadeIn(0.3);
+  action.setEffectiveWeight(1.0);       // Start at full weight (no fade-in needed after stopAllAction)
   action.play();
 
   currentAction = action;
@@ -189,12 +206,27 @@ export function playAnimation(animationId: string): number {
 
   console.log(`[VRMA] Playing: ${animationId} (${clip.clip.duration.toFixed(2)}s)`);
 
-  // Set up a finish callback to clear the playing state
-  mixer.addEventListener("finished", () => {
+  // ── Single finish handler — properly cleans up ──────────────────────────
+  finishHandler = (e: any) => {
+    // Only handle the current action finishing (ignore stale events)
+    const finishedAction = e?.action;
+    if (finishedAction && finishedAction !== currentAction) return;
+
+    // Stop and deactivate the finished action so it releases bone control
+    if (currentAction) {
+      currentAction.stop();
+      currentAction = null;
+    }
     playing = false;
-    currentAction = null;
     console.log(`[VRMA] Animation finished: ${animationId}`);
-  });
+
+    // Self-remove to prevent accumulation
+    if (mixer && finishHandler) {
+      mixer.removeEventListener("finished", finishHandler);
+      finishHandler = null;
+    }
+  };
+  mixer.addEventListener("finished", finishHandler);
 
   return clip.clip.duration;
 }
@@ -225,8 +257,16 @@ export function updateMixer(delta: number): void {
  */
 export function stopAnimation(): void {
   if (currentAction) {
-    currentAction.fadeOut(0.2);
+    currentAction.stop();  // Fully deactivate and reset weight to 0
     currentAction = null;
+  }
+  if (mixer) {
+    mixer.stopAllAction(); // Clear any lingering clamped actions
+  }
+  // Remove finish handler
+  if (mixer && finishHandler) {
+    mixer.removeEventListener("finished", finishHandler);
+    finishHandler = null;
   }
   playing = false;
 }
