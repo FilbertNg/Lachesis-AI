@@ -344,6 +344,29 @@ body {
   height: 100% !important;
 }
 
+/* Camera reset button */
+.camera-reset-btn {
+  position: absolute;
+  bottom: 12px;
+  right: 12px;
+  z-index: 5;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 8px;
+  color: white;
+  font-size: 16px;
+  padding: 6px 8px;
+  cursor: pointer;
+  opacity: 0.6;
+  transition: opacity 0.15s ease, background 0.15s ease;
+  backdrop-filter: blur(4px);
+}
+.camera-reset-btn:hover {
+  opacity: 1;
+  background: rgba(124, 58, 237, 0.6);
+  border-color: rgba(124, 58, 237, 0.5);
+}
+
 .avatar-fallback {
   display: flex;
   flex-direction: column;

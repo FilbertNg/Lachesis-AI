@@ -1,19 +1,18 @@
 /**
  * VRMCanvas — Three.js + @pixiv/three-vrm avatar renderer.
  *
- * Replaces Live2DCanvas.tsx. Uses the same useRef + useEffect imperative
- * pattern for managing the Three.js renderer, scene, camera, and VRM model.
- *
  * Handles:
  *   - Scene setup (renderer, camera, lights)
  *   - VRM model loading with progress tracking
  *   - Emotion expression updates
  *   - Amplitude-based lip sync
  *   - Programmatic idle animation + auto-blink
- *   - Responsive canvas resizing
+ *   - OrbitControls (rotate) + zoom-to-cursor
+ *   - Fixed aspect ratio canvas (no model stretching)
+ *   - Camera reset button
  *   - Proper cleanup / disposal on unmount or model switch
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
@@ -37,6 +36,12 @@ import {
   isAnimationPlaying,
   disposeMixer,
 } from "../lib/vrmAnimation";
+
+// ── Default camera settings ──────────────────────────────────────────────────
+const DEFAULT_CAM_POS = new THREE.Vector3(0, 1.2, 3.5);
+const DEFAULT_CAM_TARGET = new THREE.Vector3(0, 0.9, 0);
+const MIN_ZOOM = 1.5;
+const MAX_ZOOM = 8;
 
 interface VRMCanvasProps {
   /** URL of the .vrm file (relative to public/, e.g. "/vrm/hana_default.vrm"). */
@@ -72,6 +77,17 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
   // Keep amplitude ref fresh without re-creating the render loop
   amplitudeRef.current = amplitude;
 
+  // ── Camera reset callback ──────────────────────────────────────────────
+  const handleResetCamera = useCallback(() => {
+    const camera = cameraRef.current;
+    const controls = controlsRef.current;
+    if (!camera || !controls) return;
+
+    camera.position.copy(DEFAULT_CAM_POS);
+    controls.target.copy(DEFAULT_CAM_TARGET);
+    controls.update();
+  }, []);
+
   // ── Scene setup + Model loading ─────────────────────────────────────────
   useEffect(() => {
     const container = containerRef.current;
@@ -87,7 +103,6 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
           alpha: true,
         });
         renderer.setPixelRatio(window.devicePixelRatio);
-        renderer.setSize(container.clientWidth, container.clientHeight);
         renderer.setClearColor(0x000000, 0);
         renderer.outputColorSpace = THREE.SRGBColorSpace;
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -106,24 +121,73 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
         sceneRef.current = scene;
 
         // --- Camera ---
-        const aspect = container.clientWidth / container.clientHeight;
-        const camera = new THREE.PerspectiveCamera(30, aspect, 0.1, 20);
-        camera.position.set(0, 1.2, 3.5);
-        camera.lookAt(0, 0.9, 0);
+        // Use a fixed aspect ratio so the model doesn't stretch when panel resizes
+        const FIXED_ASPECT = 3 / 4; // portrait-ish, matches default panel proportions
+        const camera = new THREE.PerspectiveCamera(30, FIXED_ASPECT, 0.1, 20);
+        camera.position.copy(DEFAULT_CAM_POS);
+        camera.lookAt(DEFAULT_CAM_TARGET);
         cameraRef.current = camera;
 
-        // --- OrbitControls (zoom, rotate, pan) ---
+        // --- OrbitControls ---
         const controls = new OrbitControls(camera, renderer.domElement);
-        controls.target.set(0, 0.9, 0);
+        controls.target.copy(DEFAULT_CAM_TARGET);
         controls.enableDamping = true;
         controls.dampingFactor = 0.08;
-        controls.minDistance = 1.5;
-        controls.maxDistance = 8;
+        controls.enableZoom = false; // We handle zoom manually (zoom-to-cursor)
+        controls.enablePan = false;
         controls.minPolarAngle = 0.2;
         controls.maxPolarAngle = Math.PI / 1.8;
-        controls.enablePan = false;
         controls.update();
         controlsRef.current = controls;
+
+        // --- Zoom-to-cursor via custom wheel handler ---
+        const onWheel = (e: WheelEvent) => {
+          e.preventDefault();
+          const cam = cameraRef.current;
+          const ctrl = controlsRef.current;
+          if (!cam || !ctrl) return;
+
+          const rect = renderer.domElement.getBoundingClientRect();
+          // Normalized device coordinates of cursor
+          const ndcX = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+          const ndcY = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+          // Get world point under cursor at current target distance
+          const distance = cam.position.distanceTo(ctrl.target);
+          const zoomAmount = e.deltaY * 0.003 * distance;
+
+          // Before zoom: world point under cursor
+          const before = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(cam);
+          const beforeDir = before.sub(cam.position).normalize();
+          const worldPoint = cam.position.clone().add(beforeDir.multiplyScalar(distance));
+
+          // Apply zoom (move camera closer/farther from target)
+          const newDistance = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, distance + zoomAmount));
+          const moveDir = cam.position.clone().sub(ctrl.target).normalize();
+          cam.position.copy(ctrl.target.clone().add(moveDir.multiplyScalar(newDistance)));
+
+          // After zoom: where does the same cursor NDC point now map to?
+          const after = new THREE.Vector3(ndcX, ndcY, 0.5).unproject(cam);
+          const afterDir = after.sub(cam.position).normalize();
+          const newWorldPoint = cam.position.clone().add(afterDir.multiplyScalar(newDistance));
+
+          // Offset camera & target so cursor stays over the same world point
+          const offset = worldPoint.clone().sub(newWorldPoint);
+          cam.position.add(offset);
+          ctrl.target.add(offset);
+
+          ctrl.update();
+        };
+        renderer.domElement.addEventListener("wheel", onWheel, { passive: false });
+
+        // --- Size the renderer to the container (with fixed aspect) ---
+        const updateSize = () => {
+          const w = container.clientWidth;
+          const h = container.clientHeight;
+          // Camera keeps fixed aspect; renderer fills container
+          renderer.setSize(w, h);
+        };
+        updateSize();
 
         // --- Lights ---
         const dirLight = new THREE.DirectionalLight(0xffffff, Math.PI);
@@ -314,21 +378,16 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
     }
   }, [animation]);
 
-  // ── Handle resize ───────────────────────────────────────────────────────
+  // ── Handle resize (renderer fills container, camera keeps fixed aspect) ─
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
 
     const observer = new ResizeObserver(() => {
       const renderer = rendererRef.current;
-      const camera = cameraRef.current;
-      if (!renderer || !camera || !container) return;
-
-      const w = container.clientWidth;
-      const h = container.clientHeight;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      if (!renderer || !container) return;
+      // Only update renderer size — camera aspect stays fixed
+      renderer.setSize(container.clientWidth, container.clientHeight);
     });
 
     observer.observe(container);
@@ -367,6 +426,7 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
 
   return (
     <div className="vrm-canvas-wrapper" style={{ width: "100%", height: "100%", position: "relative" }}>
+      {/* Loading overlay */}
       {loadProgress < 100 && (
         <div
           style={{
@@ -405,6 +465,16 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
           </div>
         </div>
       )}
+
+      {/* Camera reset button */}
+      <button
+        className="camera-reset-btn"
+        onClick={handleResetCamera}
+        title="Reset camera to default view"
+      >
+        🎯
+      </button>
+
       <div
         ref={containerRef}
         style={{ width: "100%", height: "100%" }}
