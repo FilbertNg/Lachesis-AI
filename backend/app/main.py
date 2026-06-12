@@ -179,8 +179,10 @@ async def list_tts_models() -> list[dict]:
                 if not isinstance(minfo, dict):
                     continue
                 # Extract model name from model_path directory
+                # model_path is like ".../jvnv-F1-jp/jvnv-F1-jp.safetensors"
+                # SBV2's model_name parameter expects the directory name (e.g., "jvnv-F1-jp")
                 model_path = minfo.get("model_path", "")
-                model_name = _Path(model_path).name if model_path else f"model_{_mid}"
+                model_name = _Path(model_path).parent.name if model_path else f"model_{_mid}"
                 style2id = minfo.get("style2id", {})
                 result.append({
                     "name": model_name,
