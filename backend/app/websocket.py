@@ -86,15 +86,7 @@ class SessionState:
         """Switch to a different character. Returns new character or None if invalid."""
         if character_id not in CHARACTERS:
             return None
-        old_name = self.character.name
         self.character = CHARACTERS[character_id]
-        # Insert a transition marker so the LLM knows the speaker changed
-        self.add_message(
-            "system",
-            f"[{old_name} has left. You are now {self.character.name}. "
-            f"Respond in YOUR voice from now on. "
-            f"Previous messages were from {old_name}.]",
-        )
         logger.info(
             "Switched to character: %s (%s)", self.character.name, self.character.id,
         )

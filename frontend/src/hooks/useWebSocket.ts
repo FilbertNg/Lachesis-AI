@@ -153,33 +153,25 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
           setCurrentEmotion(data.emotion);
           if (data.animation) setCurrentAnimation(data.animation);
           setSentences((prev) => [...prev, data]);
+          // Build content string with optional ANIM field
+          const animPrefix = data.animation ? `ANIM:${data.animation}|` : "";
           // Replace streaming message or add new sentence to chat history
           setChatHistory((prev) => {
             const last = prev[prev.length - 1];
+            const chatMsg = {
+              role: "assistant" as const,
+              content: `EMO:${data.emotion}|${animPrefix}JP:${data.japanese}|EN:${data.english}`,
+              emotion: data.emotion,
+              japanese: data.japanese,
+              english: data.english,
+              animation: data.animation,
+              isStreaming: false as const,
+            };
             if (last && last.role === "assistant" && last.isStreaming) {
               // Replace the streaming message with the parsed sentence
-              return [
-                ...prev.slice(0, -1),
-                {
-                  role: "assistant" as const,
-                  content: `EMO:${data.emotion}|JP:${data.japanese}|EN:${data.english}`,
-                  emotion: data.emotion,
-                  japanese: data.japanese,
-                  english: data.english,
-                  isStreaming: false,
-                },
-              ];
+              return [...prev.slice(0, -1), chatMsg];
             } else {
-              return [
-                ...prev,
-                {
-                  role: "assistant" as const,
-                  content: `EMO:${data.emotion}|JP:${data.japanese}|EN:${data.english}`,
-                  emotion: data.emotion,
-                  japanese: data.japanese,
-                  english: data.english,
-                },
-              ];
+              return [...prev, chatMsg];
             }
           });
           break;
@@ -266,20 +258,26 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
             if (msg.role === "user") {
               history.push({ role: "user", content: msg.content });
             } else if (msg.role === "assistant" && msg.content) {
-              // Parse EMO:...|JP:...|EN:... lines
+              // Parse EMO:...|ANIM:...|JP:...|EN:... lines (ANIM is optional)
               const lines = msg.content.split("\n").filter((l: string) => l.startsWith("EMO:"));
               for (const line of lines) {
-                const parts = line.split("|");
-                const emotion = parts[0]?.replace("EMO:", "") || "neutral";
-                const japanese = parts[1]?.replace("JP:", "") || "";
-                const english = parts[2]?.replace("EN:", "") || "";
-                history.push({
-                  role: "assistant",
-                  content: line,
-                  emotion,
-                  japanese,
-                  english,
-                });
+                const parts: Record<string, string> = {};
+                for (const segment of line.split("|")) {
+                  const colonIdx = segment.indexOf(":");
+                  if (colonIdx === -1) continue;
+                  const key = segment.slice(0, colonIdx).trim();
+                  const value = segment.slice(colonIdx + 1).trim();
+                  parts[key] = value;
+                }
+                if (parts.EMO && parts.JP && parts.EN) {
+                  history.push({
+                    role: "assistant",
+                    content: line,
+                    emotion: parts.EMO,
+                    japanese: parts.JP,
+                    english: parts.EN,
+                  });
+                }
               }
             }
           }

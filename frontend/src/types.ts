@@ -133,6 +133,8 @@ export interface ChatMessage {
   emotion?: string;
   japanese?: string;
   english?: string;
+  /** Optional VRMA animation ID (e.g. "greeting"). */
+  animation?: string | null;
   /** True while the LLM is still streaming raw text for this message. */
   isStreaming?: boolean;
 }
