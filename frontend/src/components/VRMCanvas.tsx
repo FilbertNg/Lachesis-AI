@@ -63,6 +63,8 @@ interface VRMCanvasProps {
   onPaletteDetected?: (info: VRMExpressionInfo) => void;
   /** Wink direction ("left" or "right"), set when TTS audio starts playing. */
   wink?: string | null;
+  /** Incrementing key to trigger wink re-fire for same-side consecutive winks. */
+  winkKey?: number;
   /** Current sentence's JP text for viseme lip sync, set when audio starts. */
   japaneseText?: string | null;
 }
@@ -71,7 +73,7 @@ interface VRMCanvasProps {
  * Renders a VRM avatar inside a responsive Three.js canvas.
  * Shows a placeholder when no model URL is provided.
  */
-export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animation, onPaletteDetected, wink, japaneseText }: VRMCanvasProps) {
+export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animation, onPaletteDetected, wink, winkKey, japaneseText }: VRMCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -206,7 +208,9 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
           const w = container.clientWidth;
           const h = container.clientHeight;
           // Camera keeps fixed aspect; renderer fills container
-          renderer.setSize(w, h);
+          // updateStyle=false prevents setting explicit CSS px on the canvas,
+          // which would block the container from shrinking back after expansion
+          renderer.setSize(w, h, false);
         };
         updateSize();
 
@@ -410,7 +414,7 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
     const vrm = vrmRef.current;
     if (!vrm || !wink) return;
     triggerWink(vrm, wink as "left" | "right");
-  }, [wink]);
+  }, [wink, winkKey]);
 
   // ── Handle resize ───────────────────────────────────────────────────────
   useEffect(() => {
@@ -426,7 +430,7 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
       const h = container.clientHeight;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      renderer.setSize(w, h, false);
     });
 
     observer.observe(container);

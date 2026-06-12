@@ -36,6 +36,9 @@ export function AudioPlayer({ audioChunk, audioSequence, onAmplitude, onChunkSta
   const animFrameRef = useRef<number>(0);
   const chunkCounterRef = useRef(0);
 
+  /** Ref to the latest playNext — breaks the dependency cycle that causes double-enqueue. */
+  const playNextRef = useRef<() => Promise<void>>();
+
   /** Pause between sentences (ms) for natural speech rhythm. */
   const INTER_SENTENCE_GAP_MS = 300;
 
@@ -159,6 +162,9 @@ export function AudioPlayer({ audioChunk, audioSequence, onAmplitude, onChunkSta
     }
   }, [getAudioContext, startAmplitudeLoop, stopAmplitudeLoop, onChunkStart, onPlaybackStart, onQueueEmpty]);
 
+  // Keep ref in sync so the enqueue effect always calls the latest version
+  playNextRef.current = playNext;
+
   // Enqueue new audio chunks
   useEffect(() => {
     if (!audioChunk) return;
@@ -168,9 +174,9 @@ export function AudioPlayer({ audioChunk, audioSequence, onAmplitude, onChunkSta
 
     // If not currently playing, start playback
     if (!isPlayingRef.current) {
-      playNext();
+      playNextRef.current?.();
     }
-  }, [audioChunk, audioSequence, playNext]);
+  }, [audioChunk, audioSequence]);
 
   // Cleanup on unmount
   useEffect(() => {

@@ -197,9 +197,9 @@ export function applyEmotion(vrm: VRM, emotion: string): void {
   const manager = vrm.expressionManager;
   if (!manager) return;
 
-  // Clear all expressions except lip sync
+  // Clear all expressions except lip sync and blink-related
   for (const name of availableExpressions) {
-    if (name !== lipSyncName) {
+    if (name !== lipSyncName && name !== blinkName && name !== blinkLName && name !== blinkRName) {
       manager.setValue(name, 0);
     }
   }

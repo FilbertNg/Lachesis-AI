@@ -209,6 +209,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
             japanese: data.japanese,
             english: data.english,
             animation: data.animation,
+            wink: data.wink ?? null,
             isPending: true,
             sequence: seq,
           };
@@ -248,6 +249,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
           });
           setIsStreaming(false);
           setCurrentAnimation(null);
+          setCurrentWink(null);
           sentenceMetaRef.current.clear();
           fetchConversations();
           break;

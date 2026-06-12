@@ -154,6 +154,8 @@ export interface ChatMessage {
   english?: string;
   /** Optional VRMA animation ID (e.g. "greeting"). */
   animation?: string | null;
+  /** Optional wink direction from the LLM ("left" or "right"). */
+  wink?: string | null;
   /** True while the LLM is still streaming raw text for this message. */
   isStreaming?: boolean;
   /** True while waiting for TTS audio to start playing — shows typing indicator. */

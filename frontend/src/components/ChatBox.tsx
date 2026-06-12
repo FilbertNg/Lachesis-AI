@@ -88,7 +88,7 @@ export function ChatBox({ chatHistory, isStreaming }: ChatBoxProps) {
           <div key={i} className="chat-bubble assistant-bubble fade-in" style={{ borderLeftColor: color }}>
             {msg.emotion && (
               <span className="emotion-tag" style={{ color }}>
-                [{msg.emotion}]{msg.animation ? ` (ANIM:${msg.animation})` : ""}
+                [{msg.emotion}]{msg.animation ? ` (ANIM:${msg.animation})` : ""}{msg.wink ? " (Action: Blink)" : ""}
               </span>
             )}
             {msg.japanese && <p className="bubble-jp">{msg.japanese}</p>}

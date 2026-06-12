@@ -274,6 +274,7 @@ export function ChatPage() {
               animation={currentAnimation || testAnimation}
               onPaletteDetected={sendVRMPalette}
               wink={currentWink}
+              winkKey={currentPlayingSequence ?? 0}
               japaneseText={currentJapaneseText}
             />
             <AvatarSubtitleBar
