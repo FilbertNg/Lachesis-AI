@@ -111,6 +111,11 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
   // Map: sequence → sentence metadata (animation, emotion, wink, japanese) for audio-synced reveal
   const sentenceMetaRef = useRef<Map<number, { animation: string | null; emotion: string; wink: string | null; japanese: string }>>(new Map());
 
+  // Ref-based sentence counter for fallback sequence numbers (avoids stale closure
+  // without putting sentences.length in the useEffect deps, which would destroy
+  // the WebSocket on every sentence received)
+  const sentenceCountRef = useRef(0);
+
   // VRM palette state
   const [emotionPalette, setEmotionPalette] = useState<string[]>(["happy", "sad", "angry", "neutral"]);
   const [hasWink, setHasWink] = useState(false);
@@ -179,7 +184,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
           if (!data.japanese?.trim() && !data.english?.trim()) break;
           timing.mark("fe_first_sentence");
 
-          const seq = data.sequence ?? sentences.length;
+          const seq = data.sequence ?? sentenceCountRef.current;
           const sentenceWithSeq: SentenceMessage = { ...data, sequence: seq };
 
           // Store metadata for audio-synced reveal
@@ -191,6 +196,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
           });
 
           setSentences((prev) => [...prev, sentenceWithSeq]);
+          sentenceCountRef.current += 1;
 
           // Build content string with optional ANIM field
           const animPrefix = data.animation ? `ANIM:${data.animation}|` : "";
@@ -260,6 +266,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
         case "character_changed":
           setActiveCharacter(data.character);
           setSentences([]);
+          sentenceCountRef.current = 0;
           setCurrentEmotion("neutral");
           setAudioChunk(null);
           sentenceMetaRef.current.clear();
@@ -281,6 +288,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
           setActiveConversationId(data.conversation_id);
           setActiveConversationName(data.display_name);
           setSentences([]);
+          sentenceCountRef.current = 0;
           // DON'T clear chatHistory here — for auto-created conversations
           // (first message), the user message was already added by sendText().
           // For explicit new conversations, newConversation() clears state before sending.
@@ -347,7 +355,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
       ws.close();
       wsRef.current = null;
     };
-  }, [url, fetchConversations, sentences.length]);
+  }, [url, fetchConversations]);
 
   const sendText = useCallback((text: string, useAgent: boolean = false) => {
     if (!text.trim()) return;
@@ -355,6 +363,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     pendingUserMsgs.current.push(userMsg);
     setChatHistory((prev) => [...prev, userMsg]);
     setSentences([]);
+    sentenceCountRef.current = 0;
     setCurrentEmotion("neutral");
     setCurrentAnimation(null);
     setLastTranscription(null);
@@ -425,6 +434,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     // Clear state immediately — user explicitly started a new conversation
     setChatHistory([]);
     setSentences([]);
+    sentenceCountRef.current = 0;
     setCurrentEmotion("neutral");
     setCurrentAnimation(null);
     setAudioChunk(null);
@@ -464,6 +474,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     setActiveConversationName("");
     setChatHistory([]);
     setSentences([]);
+    sentenceCountRef.current = 0;
     setCurrentEmotion("neutral");
     setAudioChunk(null);
     setCurrentPlayingSequence(null);
