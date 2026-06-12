@@ -18,7 +18,7 @@ from fastapi import WebSocket
 
 from app.characters import get_character, CHARACTERS
 from app.characters import CharacterProfile
-from app.llm.parser import parse_stream, try_recover_partial
+from app.llm.parser import ParsedSentence, parse_stream, try_recover_partial
 from app.llm.prompt import build_system_prompt
 from app.llm.provider import stream_with_fallback
 from app.memory import (
@@ -188,15 +188,34 @@ async def _stream_line_buffer(
         sentences = parse_stream(line_buffer)
         if sentences:
             for sentence in sentences:
+                # Check for truncated EN: if the stream ended without a trailing
+                # newline and EN is suspiciously short compared to JP, the LLM
+                # likely hit max_tokens mid-translation. Use JP as fallback.
+                recovered = sentence
+                if (
+                    len(sentence.japanese) > 10
+                    and len(sentence.english) < len(sentence.japanese) * 0.3
+                ):
+                    logger.info(
+                        "Truncated EN detected (en=%d chars, jp=%d chars): '%s' → using JP fallback",
+                        len(sentence.english), len(sentence.japanese),
+                        sentence.english[:40],
+                    )
+                    recovered = ParsedSentence(
+                        emotion=sentence.emotion,
+                        japanese=sentence.japanese,
+                        english=sentence.japanese,
+                        animation=sentence.animation,
+                    )
                 if router:
-                    await router.dispatch(sentence)
+                    await router.dispatch(recovered)
                 else:
                     await websocket.send_json({
                         "type": "sentence",
-                        "emotion": sentence.emotion,
-                        "japanese": sentence.japanese,
-                        "english": sentence.english,
-                        "animation": sentence.animation,
+                        "emotion": recovered.emotion,
+                        "japanese": recovered.japanese,
+                        "english": recovered.english,
+                        "animation": recovered.animation,
                     })
         else:
             # Try to recover from truncated lines (max_tokens cutoff)

@@ -1,4 +1,4 @@
-import { useRef, useEffect, useCallback, useState } from "react";
+import { useRef, useEffect, useCallback } from "react";
 
 /**
  * AudioPlayer — queues and plays TTS audio chunks from the WebSocket.
@@ -6,18 +6,29 @@ import { useRef, useEffect, useCallback, useState } from "react";
  * Receives base64-encoded WAV audio via the `audioChunk` prop,
  * decodes it, and plays it in sequence using the Web Audio API.
  * Also provides amplitude data for lip sync (VRM avatar mouth animation).
+ *
+ * Calls `onChunkStart(sequence)` when each audio chunk begins playback,
+ * allowing the parent to sync chat text reveal and animation triggers
+ * to the actual TTS audio timing.
  */
 
 interface AudioPlayerProps {
   /** Base64-encoded WAV audio data. Each new chunk is queued for sequential playback. */
   audioChunk: string | null;
+  /** Sequence number from the backend, linking this audio to its sentence. */
+  audioSequence?: number;
   /** Callback with current amplitude (0-1) for lip sync. */
   onAmplitude?: (amplitude: number) => void;
+  /** Callback fired when a chunk starts playing, with the backend sequence number. */
+  onChunkStart?: (sequence: number) => void;
+  /** Callback fired when all chunks have finished playing. */
+  onQueueEmpty?: () => void;
 }
 
-export function AudioPlayer({ audioChunk, onAmplitude }: AudioPlayerProps) {
+export function AudioPlayer({ audioChunk, audioSequence, onAmplitude, onChunkStart, onQueueEmpty }: AudioPlayerProps) {
   const audioContextRef = useRef<AudioContext | null>(null);
   const queueRef = useRef<string[]>([]);
+  const sequenceQueueRef = useRef<number[]>([]); // Parallel array: sequence per chunk
   const isPlayingRef = useRef(false);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const animFrameRef = useRef<number>(0);
@@ -76,6 +87,7 @@ export function AudioPlayer({ audioChunk, onAmplitude }: AudioPlayerProps) {
     if (queueRef.current.length === 0) {
       isPlayingRef.current = false;
       stopAmplitudeLoop();
+      onQueueEmpty?.();
       return;
     }
 
@@ -83,8 +95,12 @@ export function AudioPlayer({ audioChunk, onAmplitude }: AudioPlayerProps) {
     startAmplitudeLoop();
 
     const base64Audio = queueRef.current.shift()!;
+    const sequence = sequenceQueueRef.current.shift()!;
     const ctx = getAudioContext();
     const chunkIdx = chunkCounterRef.current++;
+
+    // Notify parent which sentence is about to play
+    onChunkStart?.(sequence);
 
     try {
       // Resume context if suspended (browser autoplay policy)
@@ -121,7 +137,7 @@ export function AudioPlayer({ audioChunk, onAmplitude }: AudioPlayerProps) {
 
       const playMs = performance.now() - decodeEnd;
       console.log(
-        `⏱ [AudioPlayer] chunk#${chunkIdx}: base64_decode=${base64Ms.toFixed(1)}ms, audio_decode=${decodeMs.toFixed(1)}ms, play=${playMs.toFixed(1)}ms, duration=${audioBuffer.duration.toFixed(2)}s`
+        `⏱ [AudioPlayer] chunk#${chunkIdx} (seq=${sequence}): base64_decode=${base64Ms.toFixed(1)}ms, audio_decode=${decodeMs.toFixed(1)}ms, play=${playMs.toFixed(1)}ms, duration=${audioBuffer.duration.toFixed(2)}s`
       );
 
       // Add inter-sentence gap for natural speech rhythm
@@ -136,19 +152,20 @@ export function AudioPlayer({ audioChunk, onAmplitude }: AudioPlayerProps) {
       // Skip failed chunk and continue
       await playNext();
     }
-  }, [getAudioContext, startAmplitudeLoop, stopAmplitudeLoop]);
+  }, [getAudioContext, startAmplitudeLoop, stopAmplitudeLoop, onChunkStart, onQueueEmpty]);
 
   // Enqueue new audio chunks
   useEffect(() => {
     if (!audioChunk) return;
 
     queueRef.current.push(audioChunk);
+    sequenceQueueRef.current.push(audioSequence ?? queueRef.current.length - 1);
 
     // If not currently playing, start playback
     if (!isPlayingRef.current) {
       playNext();
     }
-  }, [audioChunk, playNext]);
+  }, [audioChunk, audioSequence, playNext]);
 
   // Cleanup on unmount
   useEffect(() => {
@@ -161,7 +178,6 @@ export function AudioPlayer({ audioChunk, onAmplitude }: AudioPlayerProps) {
   }, [stopAmplitudeLoop]);
 
   // This component doesn't render anything visible
-  // Audio status is reflected via isPlaying state (exported for parent use)
   return null;
 }
 

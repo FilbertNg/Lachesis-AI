@@ -54,6 +54,24 @@ export function ChatBox({ chatHistory, isStreaming }: ChatBoxProps) {
         // Assistant message
         const color = EMOTION_COLORS[msg.emotion || "neutral"] ?? EMOTION_COLORS.neutral;
 
+        // Pending TTS: show typing indicator until audio starts playing
+        if (msg.isPending) {
+          return (
+            <div key={i} className="chat-bubble assistant-bubble fade-in" style={{ borderLeftColor: color }}>
+              {msg.emotion && (
+                <span className="emotion-tag" style={{ color }}>
+                  [{msg.emotion}]
+                </span>
+              )}
+              <div className="typing-indicator">
+                <span className="typing-dot" />
+                <span className="typing-dot" />
+                <span className="typing-dot" />
+              </div>
+            </div>
+          );
+        }
+
         // Streaming raw text: show with typing cursor
         if (msg.isStreaming) {
           return (
@@ -65,7 +83,7 @@ export function ChatBox({ chatHistory, isStreaming }: ChatBoxProps) {
           );
         }
 
-        // Fully parsed sentence
+        // Fully parsed sentence (revealed after TTS starts playing)
         return (
           <div key={i} className="chat-bubble assistant-bubble fade-in" style={{ borderLeftColor: color }}>
             {msg.emotion && (

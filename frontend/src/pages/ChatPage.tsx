@@ -42,6 +42,7 @@ export function ChatPage() {
     currentEmotion,
     currentAnimation,
     audioChunk,
+    audioSequence,
     activeCharacter,
     characters,
     switchCharacter,
@@ -51,6 +52,8 @@ export function ChatPage() {
     loadConversation,
     newConversation,
     deleteConversation,
+    onChunkStart,
+    currentPlayingSequence,
   } = useWebSocket(undefined, initialCharacterId);
 
   // Sidebar toggle state
@@ -110,13 +113,13 @@ export function ChatPage() {
   const { activePanel, togglePanel, closePanel, isDirty, setDirty } = useSettingsPanel();
   const subtitleSettings = useSubtitleSettings();
 
-  // Current subtitle for avatar display
+  // Current subtitle for avatar display — synced to the actually playing TTS chunk
   const currentSubtitle = useMemo(() => {
-    if (!audioChunk || sentences.length === 0) return null;
-    const lastSentence = sentences[sentences.length - 1];
-    if (!lastSentence) return null;
-    return { japanese: lastSentence.japanese, english: lastSentence.english };
-  }, [audioChunk, sentences]);
+    if (currentPlayingSequence === null || sentences.length === 0) return null;
+    const playingSentence = sentences.find((s) => s.sequence === currentPlayingSequence);
+    if (!playingSentence) return null;
+    return { japanese: playingSentence.japanese, english: playingSentence.english };
+  }, [currentPlayingSequence, sentences]);
 
   // Voice input language
   const [voiceLang, setVoiceLang] = useState("en-US");
@@ -245,7 +248,7 @@ export function ChatPage() {
         <div className="split-layout">
           {/* Left: VRM avatar */}
           <div className="avatar-panel" style={{ width: avatarWidth, position: "relative" }}>
-            <AudioPlayer audioChunk={audioChunk} onAmplitude={setAmplitude} />
+            <AudioPlayer audioChunk={audioChunk} audioSequence={audioSequence} onAmplitude={setAmplitude} onChunkStart={onChunkStart} />
             <VRMCanvas
               modelUrl={modelUrl}
               emotion={currentEmotion}

@@ -44,6 +44,8 @@ export interface UseWebSocketReturn {
   lastTranscription: string | null;
   /** Latest audio chunk (base64 WAV) for AudioPlayer. */
   audioChunk: string | null;
+  /** Sequence number of the latest audio chunk. */
+  audioSequence: number;
   /** Currently active character info. */
   activeCharacter: CharacterInfo | null;
   /** All available characters. */
@@ -68,6 +70,13 @@ export interface UseWebSocketReturn {
   deleteConversation: (id: string) => void;
   /** Reset backend session (new session_id, no DB record). */
   resetSession: () => void;
+  /**
+   * Called by AudioPlayer when a chunk starts playing.
+   * Reveals the matching sentence's chat text and triggers animation.
+   */
+  onChunkStart: (sequence: number) => void;
+  /** Currently playing sentence sequence (for subtitle sync). */
+  currentPlayingSequence: number | null;
 }
 
 export function useWebSocket(url: string = WS_URL, initialCharacterId?: string): UseWebSocketReturn {
@@ -81,8 +90,15 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
   const [currentAnimation, setCurrentAnimation] = useState<string | null>(null);
   const [lastTranscription, setLastTranscription] = useState<string | null>(null);
   const [audioChunk, setAudioChunk] = useState<string | null>(null);
+  const [audioSequence, setAudioSequence] = useState<number>(0);
   const [activeCharacter, setActiveCharacter] = useState<CharacterInfo | null>(null);
   const [characters, setCharacters] = useState<CharacterInfo[]>([]);
+
+  // Track currently playing sentence for subtitle sync
+  const [currentPlayingSequence, setCurrentPlayingSequence] = useState<number | null>(null);
+
+  // Map: sequence → sentence metadata (animation, emotion) for audio-synced reveal
+  const sentenceMetaRef = useRef<Map<number, { animation: string | null; emotion: string }>>(new Map());
 
   // Conversation state
   const [conversations, setConversations] = useState<ConversationInfo[]>([]);
@@ -125,24 +141,19 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
       switch (data.type) {
         case "raw_text":
           if (!data.text || !data.text.trim()) break;
+          // Don't show raw text in chat anymore — sentences are shown
+          // as pending (typing indicator) until their TTS audio starts.
+          // Still ensure pending user messages are in history as a safety net.
           setChatHistory((prev) => {
-            // Ensure pending user messages are in the history
-            let current = prev;
             const pending = pendingUserMsgs.current;
             if (pending.length > 0) {
               pendingUserMsgs.current = [];
               const missing = pending.filter(
                 (m) => !prev.some((p) => p.role === "user" && p.content === m.content)
               );
-              if (missing.length > 0) current = [...prev, ...missing];
+              if (missing.length > 0) return [...prev, ...missing];
             }
-
-            const last = current[current.length - 1];
-            if (last && last.role === "assistant" && last.isStreaming) {
-              return [...current.slice(0, -1), { ...last, content: last.content + data.text }];
-            } else {
-              return [...current, { role: "assistant" as const, content: data.text, isStreaming: true }];
-            }
+            return prev;
           });
           break;
 
@@ -150,34 +161,37 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
           // Guard: skip empty sentences
           if (!data.japanese?.trim() && !data.english?.trim()) break;
           timing.mark("fe_first_sentence");
-          setCurrentEmotion(data.emotion);
-          if (data.animation) setCurrentAnimation(data.animation);
-          setSentences((prev) => [...prev, data]);
+
+          const seq = data.sequence ?? sentences.length;
+          const sentenceWithSeq: SentenceMessage = { ...data, sequence: seq };
+
+          // Store metadata for audio-synced reveal
+          sentenceMetaRef.current.set(seq, {
+            animation: data.animation ?? null,
+            emotion: data.emotion,
+          });
+
+          setSentences((prev) => [...prev, sentenceWithSeq]);
+
           // Build content string with optional ANIM field
           const animPrefix = data.animation ? `ANIM:${data.animation}|` : "";
-          // Replace streaming message or add new sentence to chat history
-          setChatHistory((prev) => {
-            const last = prev[prev.length - 1];
-            const chatMsg = {
-              role: "assistant" as const,
-              content: `EMO:${data.emotion}|${animPrefix}JP:${data.japanese}|EN:${data.english}`,
-              emotion: data.emotion,
-              japanese: data.japanese,
-              english: data.english,
-              animation: data.animation,
-              isStreaming: false as const,
-            };
-            if (last && last.role === "assistant" && last.isStreaming) {
-              // Replace the streaming message with the parsed sentence
-              return [...prev.slice(0, -1), chatMsg];
-            } else {
-              return [...prev, chatMsg];
-            }
-          });
+
+          // Add as PENDING message (typing indicator) — revealed when TTS starts
+          const chatMsg: ChatMessage = {
+            role: "assistant",
+            content: `EMO:${data.emotion}|${animPrefix}JP:${data.japanese}|EN:${data.english}`,
+            emotion: data.emotion,
+            japanese: data.japanese,
+            english: data.english,
+            animation: data.animation,
+            isPending: true,
+            sequence: seq,
+          };
+          setChatHistory((prev) => [...prev, chatMsg]);
           break;
 
         case "emotion":
-          setCurrentEmotion(data.emotion);
+          // Don't set emotion immediately — wait for audio sync
           break;
 
         case "transcription":
@@ -187,6 +201,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
         case "audio":
           timing.mark("fe_first_audio");
           setAudioChunk(data.data);
+          setAudioSequence(data.sequence ?? 0);
           break;
 
         case "done":
@@ -195,22 +210,20 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
           timing.delta("fe_send", "fe_first_sentence");
           timing.delta("fe_first_sentence", "fe_first_audio");
           setChatHistory((prev) => {
-            // Remove any lingering empty streaming messages
-            const cleaned = prev.filter((msg) => {
+            // Reveal any remaining pending sentences (e.g. TTS failed or disabled)
+            return prev.map((msg) =>
+              msg.isPending ? { ...msg, isPending: false } : msg
+            ).filter((msg) => {
+              // Remove empty streaming messages
               if (msg.role === "assistant" && msg.isStreaming && !msg.content?.trim()) {
                 return false;
               }
               return true;
             });
-            // Finalize the last streaming message
-            const last = cleaned[cleaned.length - 1];
-            if (last && last.role === "assistant" && last.isStreaming) {
-              return [...cleaned.slice(0, -1), { ...last, isStreaming: false }];
-            }
-            return cleaned;
           });
           setIsStreaming(false);
           setCurrentAnimation(null);
+          sentenceMetaRef.current.clear();
           fetchConversations();
           break;
 
@@ -230,6 +243,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
           setSentences([]);
           setCurrentEmotion("neutral");
           setAudioChunk(null);
+          sentenceMetaRef.current.clear();
           console.log("[WS] Character changed to:", data.character.name);
           break;
 
@@ -242,7 +256,9 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
           setActiveConversationId(data.conversation_id);
           setActiveConversationName(data.display_name);
           setSentences([]);
-          setChatHistory([]);
+          // DON'T clear chatHistory here — for auto-created conversations
+          // (first message), the user message was already added by sendText().
+          // For explicit new conversations, newConversation() clears state before sending.
           setCurrentEmotion("neutral");
           setAudioChunk(null);
           console.log("[WS] New conversation:", data.display_name);
@@ -294,6 +310,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
           setSentences(loadedSentences);
           setCurrentEmotion("neutral");
           setAudioChunk(null);
+          sentenceMetaRef.current.clear();
           console.log("[WS] Loaded conversation:", data.display_name, `(${data.messages.length} messages)`);
           break;
       }
@@ -305,7 +322,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
       ws.close();
       wsRef.current = null;
     };
-  }, [url, fetchConversations]);
+  }, [url, fetchConversations, sentences.length]);
 
   const sendText = useCallback((text: string, useAgent: boolean = false) => {
     if (!text.trim()) return;
@@ -317,10 +334,33 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     setCurrentAnimation(null);
     setLastTranscription(null);
     setAudioChunk(null);
+    setCurrentPlayingSequence(null);
     setIsStreaming(true);
+    sentenceMetaRef.current.clear();
     timing._marks = {}; // Reset timing for new request
     timing.mark("fe_send");
     wsRef.current?.send(JSON.stringify({ type: "text", text, agent: useAgent }));
+  }, []);
+
+  /**
+   * Called by AudioPlayer when a chunk starts playing.
+   * Reveals the matching sentence's chat text, sets animation and emotion.
+   */
+  const onChunkStart = useCallback((sequence: number) => {
+    setCurrentPlayingSequence(sequence);
+    const meta = sentenceMetaRef.current.get(sequence);
+    if (meta) {
+      if (meta.animation) setCurrentAnimation(meta.animation);
+      setCurrentEmotion(meta.emotion);
+    }
+    // Reveal the pending chat message for this sequence
+    setChatHistory((prev) =>
+      prev.map((msg) =>
+        msg.sequence === sequence && msg.isPending
+          ? { ...msg, isPending: false }
+          : msg
+      )
+    );
   }, []);
 
   const send = useCallback((data: object) => {
@@ -340,6 +380,15 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
   }, []);
 
   const newConversation = useCallback((characterId?: string) => {
+    // Clear state immediately — user explicitly started a new conversation
+    setChatHistory([]);
+    setSentences([]);
+    setCurrentEmotion("neutral");
+    setCurrentAnimation(null);
+    setAudioChunk(null);
+    setCurrentPlayingSequence(null);
+    sentenceMetaRef.current.clear();
+
     const msg: Record<string, unknown> = { type: "new_conversation" };
     if (characterId) msg.character_id = characterId;
     wsRef.current?.send(JSON.stringify(msg));
@@ -357,6 +406,8 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
           setSentences([]);
           setCurrentEmotion("neutral");
           setAudioChunk(null);
+          setCurrentPlayingSequence(null);
+          sentenceMetaRef.current.clear();
           // Tell backend to reset its session too
           wsRef.current?.send(JSON.stringify({ type: "reset_session" }));
         }
@@ -373,6 +424,8 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     setSentences([]);
     setCurrentEmotion("neutral");
     setAudioChunk(null);
+    setCurrentPlayingSequence(null);
+    sentenceMetaRef.current.clear();
   }, []);
 
   return {
@@ -386,6 +439,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     currentAnimation,
     lastTranscription,
     audioChunk,
+    audioSequence,
     activeCharacter,
     characters,
     switchCharacter,
@@ -398,5 +452,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     fetchConversations,
     deleteConversation,
     resetSession,
+    onChunkStart,
+    currentPlayingSequence,
   };
 }

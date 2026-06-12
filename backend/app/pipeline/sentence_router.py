@@ -51,9 +51,13 @@ class SentenceRouter:
 
         Sends subtitle immediately, then synthesizes TTS in background.
         """
+        # Assign sequence number first — used by both sentence and audio messages
+        seq = self._audio_sequence
+        self._audio_sequence += 1
+
         logger.info(
             "Dispatching sentence #%d: emotion=%s, text='%s'",
-            self._audio_sequence, sentence.emotion, sentence.japanese[:60],
+            seq, sentence.emotion, sentence.japanese[:60],
         )
 
         # 1. Send emotion tag immediately
@@ -69,6 +73,7 @@ class SentenceRouter:
             "japanese": sentence.japanese,
             "english": sentence.english,
             "animation": sentence.animation,
+            "sequence": seq,
         })
 
         # 3. Add to context buffer
@@ -79,8 +84,6 @@ class SentenceRouter:
         params = modulate(sentence.emotion, self.character_tts)
 
         # 5. Synthesize audio in background task
-        seq = self._audio_sequence
-        self._audio_sequence += 1
         task = asyncio.create_task(
             self._synthesize_and_send(
                 text=sentence.japanese,

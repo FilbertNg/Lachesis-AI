@@ -79,6 +79,8 @@ export interface SentenceMessage {
   english: string;
   /** Optional VRMA animation ID triggered by the LLM (e.g. "greeting"). */
   animation?: string | null;
+  /** Sequence number matching this sentence to its TTS audio chunk. */
+  sequence?: number;
 }
 
 export interface EmotionMessage {
@@ -137,6 +139,10 @@ export interface ChatMessage {
   animation?: string | null;
   /** True while the LLM is still streaming raw text for this message. */
   isStreaming?: boolean;
+  /** True while waiting for TTS audio to start playing — shows typing indicator. */
+  isPending?: boolean;
+  /** Sequence number matching this sentence to its TTS audio chunk. */
+  sequence?: number;
 }
 
 // ── VRM Model types ──────────────────────────────────────────────────────────
