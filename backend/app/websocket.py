@@ -18,7 +18,7 @@ from fastapi import WebSocket
 
 from app.characters import get_character, CHARACTERS
 from app.characters import CharacterProfile
-from app.llm.parser import ParsedSentence, parse_stream, try_recover_partial
+from app.llm.parser import parse_stream, try_recover_partial
 from app.llm.prompt import build_system_prompt
 from app.llm.provider import stream_with_fallback
 from app.memory import (
@@ -156,24 +156,11 @@ async def _stream_line_buffer(
         # Split on newlines — last segment may be incomplete
         lines = line_buffer.split(_STREAM_BUFFER_SEPARATOR)
 
-        # If there's only one segment (no newline found), keep buffering
+        # If there's only one segment (no newline found), keep buffering.
+        # DO NOT try to parse here — the sentence may still be streaming and
+        # could match the parser prematurely with a partial EN translation.
+        # Wait for a newline to confirm the line is complete.
         if len(lines) == 1:
-            sentences = parse_stream(lines[0])
-            if sentences:
-                line_buffer = ""
-                if timer:
-                    timer.mark("first_sentence_parsed")
-                for sentence in sentences:
-                    if router:
-                        await router.dispatch(sentence)
-                    else:
-                        await websocket.send_json({
-                            "type": "sentence",
-                            "emotion": sentence.emotion,
-                            "japanese": sentence.japanese,
-                            "english": sentence.english,
-                            "animation": sentence.animation,
-                        })
             continue
 
         # Process all complete lines; keep the last (possibly incomplete) segment
@@ -183,39 +170,20 @@ async def _stream_line_buffer(
         for line in complete_lines:
             await _dispatch_sentences(line, websocket, router)
 
-    # Flush any remaining content in the buffer
+    # Flush any remaining content in the buffer (last line without trailing newline)
     if line_buffer.strip():
         sentences = parse_stream(line_buffer)
         if sentences:
             for sentence in sentences:
-                # Check for truncated EN: if the stream ended without a trailing
-                # newline and EN is suspiciously short compared to JP, the LLM
-                # likely hit max_tokens mid-translation. Use JP as fallback.
-                recovered = sentence
-                if (
-                    len(sentence.japanese) > 10
-                    and len(sentence.english) < len(sentence.japanese) * 0.3
-                ):
-                    logger.info(
-                        "Truncated EN detected (en=%d chars, jp=%d chars): '%s' → using JP fallback",
-                        len(sentence.english), len(sentence.japanese),
-                        sentence.english[:40],
-                    )
-                    recovered = ParsedSentence(
-                        emotion=sentence.emotion,
-                        japanese=sentence.japanese,
-                        english=sentence.japanese,
-                        animation=sentence.animation,
-                    )
                 if router:
-                    await router.dispatch(recovered)
+                    await router.dispatch(sentence)
                 else:
                     await websocket.send_json({
                         "type": "sentence",
-                        "emotion": recovered.emotion,
-                        "japanese": recovered.japanese,
-                        "english": recovered.english,
-                        "animation": recovered.animation,
+                        "emotion": sentence.emotion,
+                        "japanese": sentence.japanese,
+                        "english": sentence.english,
+                        "animation": sentence.animation,
                     })
         else:
             # Try to recover from truncated lines (max_tokens cutoff)
