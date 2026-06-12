@@ -6,7 +6,6 @@
  */
 import { useState } from "react";
 import { ListEditor } from "./ListEditor";
-import { EmotionMapEditor } from "./EmotionMapEditor";
 import { ColorPicker } from "./ColorPicker";
 import { VrmUploader } from "./VrmUploader";
 import type { useCharacterCreate } from "../../hooks/useCharacterCreate";
@@ -87,6 +86,7 @@ export function CharacterForm({ ctx }: CharacterFormProps) {
   const {
     form,
     errors,
+    ttsModels,
     updateField,
     updatePersonality,
     updateEmotionalTendencies,
@@ -94,7 +94,6 @@ export function CharacterForm({ ctx }: CharacterFormProps) {
     updateTts,
     updateVrm,
     updateDisplay,
-    updateCameraOffset,
     setIdManually,
     handleVrmUploaded,
   } = ctx;
@@ -327,20 +326,28 @@ export function CharacterForm({ ctx }: CharacterFormProps) {
       {/* ── Section 5: Voice / TTS ───────────────────────────────────────── */}
       <Section icon="🔊" title="Voice / TTS">
         <div className="form-row">
-          <Field label="TTS Model Name" hint="Style-Bert-VITS2 model identifier" error={errors["tts.model_name"]} required>
-            <input
-              type="text"
-              className="form-input"
-              value={form.tts.model_name}
-              onChange={(e) => updateTts("model_name", e.target.value)}
-              placeholder="e.g. jvnv-F1-jp"
-              list="tts-models"
-            />
-            <datalist id="tts-models">
-              <option value="jvnv-F1-jp" />
-              <option value="jvnv-F2-jp" />
-              <option value="jvnv-M1-jp" />
-            </datalist>
+          <Field label="TTS Model Name" hint="Voice model from TTS server (auto-detected)" error={errors["tts.model_name"]} required>
+            {ttsModels.length > 0 ? (
+              <select
+                className="form-input"
+                value={form.tts.model_name}
+                onChange={(e) => updateTts("model_name", e.target.value)}
+              >
+                {ttsModels.map((m) => (
+                  <option key={m.name} value={m.name}>
+                    {m.name} ({m.styles.length} styles)
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                className="form-input"
+                value={form.tts.model_name}
+                onChange={(e) => updateTts("model_name", e.target.value)}
+                placeholder="TTS server offline — enter model name manually"
+              />
+            )}
           </Field>
 
           <Field label="Default Style" hint="Fallback speaking style">
@@ -353,13 +360,6 @@ export function CharacterForm({ ctx }: CharacterFormProps) {
             />
           </Field>
         </div>
-
-        <Field label="Emotion → TTS Style Map" hint="Maps each emotion to a TTS style name">
-          <EmotionMapEditor
-            value={form.tts.emotion_map}
-            onChange={(map) => updateTts("emotion_map", map)}
-          />
-        </Field>
 
         <Field label="SDP Ratio" hint="Controls speech detail vs fluency (0.0–1.0)">
           <div className="slider-row">
@@ -434,41 +434,6 @@ export function CharacterForm({ ctx }: CharacterFormProps) {
             onChange={(e) => updateVrm("display_name", e.target.value)}
             placeholder="e.g. My Character"
           />
-        </Field>
-
-        <Field label="Camera Offset" hint="Camera position for viewing the avatar">
-          <div className="form-row">
-            <div className="camera-offset-field">
-              <label>X</label>
-              <input
-                type="number"
-                className="form-input"
-                value={form.vrm.camera_offset.x}
-                onChange={(e) => updateCameraOffset("x", Number(e.target.value))}
-                step={0.1}
-              />
-            </div>
-            <div className="camera-offset-field">
-              <label>Y</label>
-              <input
-                type="number"
-                className="form-input"
-                value={form.vrm.camera_offset.y}
-                onChange={(e) => updateCameraOffset("y", Number(e.target.value))}
-                step={0.1}
-              />
-            </div>
-            <div className="camera-offset-field">
-              <label>Z</label>
-              <input
-                type="number"
-                className="form-input"
-                value={form.vrm.camera_offset.z}
-                onChange={(e) => updateCameraOffset("z", Number(e.target.value))}
-                step={0.1}
-              />
-            </div>
-          </div>
         </Field>
 
         <Field label="Theme Color" error={errors["display.color"]}>

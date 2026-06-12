@@ -28,7 +28,7 @@ def get_openrouter_llm(
         api_key=os.getenv("OPENROUTER_API_KEY"),
         base_url="https://openrouter.ai/api/v1",
         streaming=True,
-        max_tokens=1024,
+        max_tokens=8192,
     )
 
 
@@ -39,7 +39,7 @@ def get_groq_llm(model: str = "qwen/qwen3-32b") -> ChatOpenAI:
         api_key=os.getenv("GROQ_API_KEY"),
         base_url="https://api.groq.com/openai/v1",
         streaming=True,
-        max_tokens=1024,
+        max_tokens=8192,
     )
 
 
@@ -54,7 +54,7 @@ def get_gemini_llm(model: str = "gemini-3.1-flash-lite") -> ChatOpenAI:
         api_key=os.getenv("GOOGLE_API_KEY"),
         base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
         streaming=True,
-        max_tokens=1024,
+        max_tokens=8192,
     )
 
 
@@ -65,7 +65,7 @@ def get_ollama_llm(model: str = "qwen3:8b") -> ChatOpenAI:
         api_key="ollama",  # Ollama doesn't require a real key
         base_url="http://localhost:11434/v1",
         streaming=True,
-        max_tokens=1024,
+        max_tokens=8192,
     )
 
 

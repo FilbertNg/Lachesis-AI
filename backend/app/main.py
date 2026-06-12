@@ -154,6 +154,44 @@ async def api_update_character(character_id: str, body: dict) -> dict:
 # ── TTS Pacing Settings ─────────────────────────────────────────────────────
 
 
+@app.get("/tts/models")
+async def list_tts_models() -> list[dict]:
+    """List available TTS voice models from the Style-Bert-VITS2 server.
+
+    Queries the TTS Docker server's ``/models/info`` endpoint and returns
+    a list of models with their available voice styles.  Returns an empty
+    list if the TTS server is unreachable.
+    """
+    import httpx as _httpx
+    from pathlib import Path as _Path
+
+    from app.tts.bert_vits import SBV2_API_URL
+
+    try:
+        async with _httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(f"{SBV2_API_URL}/models/info")
+            resp.raise_for_status()
+            models_info = resp.json()
+
+        result: list[dict] = []
+        if isinstance(models_info, dict):
+            for _mid, minfo in models_info.items():
+                if not isinstance(minfo, dict):
+                    continue
+                # Extract model name from model_path directory
+                model_path = minfo.get("model_path", "")
+                model_name = _Path(model_path).name if model_path else f"model_{_mid}"
+                style2id = minfo.get("style2id", {})
+                result.append({
+                    "name": model_name,
+                    "styles": list(style2id.keys()),
+                })
+        return result
+    except Exception as e:
+        logger.warning("Failed to fetch TTS models: %s", e)
+        return []
+
+
 @app.get("/tts/pacing")
 async def get_tts_pacing() -> dict:
     """Return current emotion modulation deltas."""

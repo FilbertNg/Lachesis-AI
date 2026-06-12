@@ -35,7 +35,6 @@ export interface CharacterFormData {
   tts: {
     model_name: string;
     default_style: string;
-    emotion_map: Record<string, string>;
     sdp_ratio: number;
     length: number;
     style_weight: number;
@@ -43,7 +42,6 @@ export interface CharacterFormData {
   vrm: {
     model_url: string;
     display_name: string;
-    camera_offset: { x: number; y: number; z: number };
   };
   display: {
     color: string;
@@ -52,16 +50,6 @@ export interface CharacterFormData {
 }
 
 // ── Defaults ───────────────────────────────────────────────────────────────────
-
-const DEFAULT_EMOTION_MAP: Record<string, string> = {
-  happy: "Happy",
-  sad: "Sad",
-  thinking: "Neutral",
-  angry: "Angry",
-  surprise: "Surprise",
-  shy: "Sad",
-  neutral: "Neutral",
-};
 
 const DEFAULT_FORM: CharacterFormData = {
   id: "",
@@ -90,7 +78,6 @@ const DEFAULT_FORM: CharacterFormData = {
   tts: {
     model_name: "jvnv-F1-jp",
     default_style: "Neutral",
-    emotion_map: { ...DEFAULT_EMOTION_MAP },
     sdp_ratio: 0.2,
     length: 1.0,
     style_weight: 1.0,
@@ -98,7 +85,6 @@ const DEFAULT_FORM: CharacterFormData = {
   vrm: {
     model_url: "",
     display_name: "",
-    camera_offset: { x: 0, y: 1.2, z: 3.5 },
   },
   display: {
     color: "#7c3aed",
@@ -135,14 +121,8 @@ function cloneForm(f: CharacterFormData): CharacterFormData {
     likes: [...f.likes],
     dislikes: [...f.dislikes],
     relationship: { ...f.relationship },
-    tts: {
-      ...f.tts,
-      emotion_map: { ...f.tts.emotion_map },
-    },
-    vrm: {
-      ...f.vrm,
-      camera_offset: { ...f.vrm.camera_offset },
-    },
+    tts: { ...f.tts },
+    vrm: { ...f.vrm },
     display: { ...f.display },
   };
 }
@@ -159,6 +139,7 @@ export function useCharacterCreate(editId?: string | null) {
   const [loading, setLoading] = useState(isEditMode);
   const [existingIds, setExistingIds] = useState<Set<string>>(new Set());
   const [idManuallyEdited, setIdManuallyEdited] = useState(isEditMode);
+  const [ttsModels, setTtsModels] = useState<{ name: string; styles: string[] }[]>([]);
 
   // Fetch existing character IDs for uniqueness check
   useEffect(() => {
@@ -168,6 +149,16 @@ export function useCharacterCreate(editId?: string | null) {
         setExistingIds(new Set(chars.map((c) => c.id)));
       })
       .catch(() => { /* ignore — validation will catch on submit */ });
+  }, []);
+
+  // Fetch available TTS models from backend
+  useEffect(() => {
+    fetch("/tts/models")
+      .then((r) => r.json())
+      .then((models: { name: string; styles: string[] }[]) => {
+        setTtsModels(models);
+      })
+      .catch(() => { /* TTS server may be offline */ });
   }, []);
 
   // In edit mode, load existing character data
@@ -252,16 +243,6 @@ export function useCharacterCreate(editId?: string | null) {
     setForm((prev) => ({
       ...prev,
       display: { ...prev.display, [key]: value },
-    }));
-  }, []);
-
-  const updateCameraOffset = useCallback((axis: "x" | "y" | "z", value: number) => {
-    setForm((prev) => ({
-      ...prev,
-      vrm: {
-        ...prev.vrm,
-        camera_offset: { ...prev.vrm.camera_offset, [axis]: value },
-      },
     }));
   }, []);
 
@@ -375,6 +356,7 @@ export function useCharacterCreate(editId?: string | null) {
     isEditMode,
     editId: editId ?? null,
     existingIds,
+    ttsModels,
     updateField,
     updatePersonality,
     updateEmotionalTendencies,
@@ -382,7 +364,6 @@ export function useCharacterCreate(editId?: string | null) {
     updateTts,
     updateVrm,
     updateDisplay,
-    updateCameraOffset,
     setIdManually,
     handleVrmUploaded,
     validate,

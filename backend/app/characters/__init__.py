@@ -320,9 +320,6 @@ def _build_and_validate_character(data: dict[str, Any], *, is_update: bool = Fal
             "rotation_y": float(data.get("vrm", {}).get("rotation_y", 0))
             if isinstance(data.get("vrm"), dict)
             else 0.0,
-            "camera_offset": data.get("vrm", {}).get("camera_offset", {"x": 0, "y": 1.2, "z": 3.5})
-            if isinstance(data.get("vrm"), dict)
-            else {"x": 0, "y": 1.2, "z": 3.5},
         },
         "display": {
             "color": str(color),

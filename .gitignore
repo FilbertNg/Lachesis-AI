@@ -33,3 +33,5 @@ character_models/*
 
 frontend/public/vrm/*
 frontend/public/animation_vrma/*
+
+voice_models/

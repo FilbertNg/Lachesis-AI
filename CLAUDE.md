@@ -5,6 +5,7 @@
 > Keep under 200 lines. Record only what a new agent needs to be productive.
 > Remove stale info. Condense when sections grow. Update "Last updated" date.
 > Always commit after doing your work. Use best practices for commit messages, for example: "feat(memory): add semantic memory system"
+> Call my name ("Lachesis") in the beginning of the message everytime you respond to me. Make it sound natural.
 
 **Last updated**: 2026-06-12
 
@@ -136,7 +137,8 @@ frontend/public/
 - **VRM files are 5–60 MB** — Always show loading progress. First load is slow; Three.js caches after that.
 - **Three.js disposal** — Must dispose geometries, materials, textures, AND animation mixer on model switch/unmount.
 - **TTS uses `model_name`** — NOT `model_id=0`.
-- **TTS models endpoint** — `/models/info` (NOT `/models` which returns VRM file list).
+- **TTS models endpoint** — `/models/info` on TTS Docker server. Backend proxy: `GET /tts/models` (returns available models + styles).
+- **Character form TTS dropdown** — Auto-detects models from TTS server. Falls back to text input if server offline.
 - **Backend port** — Set `VITE_BACKEND_PORT` in root `.env`. Both sides read from same var.
 - **Animation manifest** — `animation_vrma/animations.json` has `id` (used in protocol), `name`, `description` (shown to LLM). Update when adding new VRMA files.
 - **Settings panels are mutually exclusive** — `useSettingsPanel` hook ensures only one panel open at a time. Opening one closes the previous.
@@ -158,9 +160,11 @@ frontend/public/
 - `docs/memory_plan.md` — Memory architecture plan
 - `docs/pacing_plan.md` — TTS emotion-modulated pacing design
 - `docs/vroid_plan.md` — VRM avatar migration plan
+- `docs/agent-create-character-guide.md` — Guide for AI agents creating new characters
 
 ## Change Log
 
+- **2026-06-12**: Character form improvements — TTS Model Name changed from text input to `<select>` dropdown auto-detecting models from TTS server (`GET /tts/models` backend proxy). Removed Emotion→TTS Style Map editor from frontend (emotion_map stays in JSON for manual editing, backend defaults handle it). Removed unused `camera_offset` field from form and backend (dead code — VRMCanvas uses hardcoded camera). Added `docs/agent-create-character-guide.md` for AI agent character creation. Files: `main.py`, `CharacterForm.tsx`, `useCharacterCreate.ts`, `__init__.py`.
 - **2026-06-12**: UI/UX redesign — Midnight blush color palette. Character Select landing page at `/`. Settings overlay (animations, models, voice & display swap into chat panel). Avatar subtitle bar with language/font settings. Per-sentence fade-in chat animation with typing indicator. Chat input redesigned (mic + EN/JP toggle inline). CSS modularized into 8 files. Fixed first message disappearing bug. Fixed phantom chat bubble bug. Custom pacing toggle. Removed ID from voice languages.
 - **2026-06-12**: Roleplay architecture overhaul. Prompt restructured as actor's script with few-shot examples (`example_dialogue` field) and personality framing (`personality.frame`). Memory system now uses relevance-filtered facts (keyword overlap scoring, 15-fact cap, 800-char budget) instead of bulk loading. Memory section includes character name for perspective. Agent mode now includes assistant message history (was previously dropped). Added `try_recover_partial()` parser for truncated max_tokens responses. Character switch inserts system transition message. Validation now requires `background`, `speaking_style`, `relationship.attitude`. Carlotta filled with frame/examples/speaking style. Files: `prompt.py`, `parser.py`, `websocket.py`, `store.py`, `prompt_builder.py`, `__init__.py`, all character JSONs.
 - **2026-06-11**: VRMA animation system — Installed `@pixiv/three-vrm-animation`. Added `ANIM:id` optional field to streaming protocol (`EMO:happy|ANIM:greeting|JP:...|EN:...`). LLM prompt includes available animations from manifest. Frontend pre-loads VRMA files, retargets per VRM model, plays via `AnimationMixer`. Idle pauses during animation; expressions/lip sync continue. `AnimationPanel.tsx` for browsing, testing, and uploading `.vrma` files. Replaced manual `rotation_y` with `VRMUtils.rotateVRM0()`. Backend endpoints: `GET /animations`, `POST /animations/upload`, `GET /animation/{filename}`. Files: `vrmAnimation.ts`, `AnimationPanel.tsx`, `parser.py`, `prompt.py`, `sentence_router.py`, `websocket.py`, `VRMCanvas.tsx`, `ChatPage.tsx`, `useWebSocket.ts`, `types.ts`, `sentenceParser.ts`, `main.py`, `animations.json`.
