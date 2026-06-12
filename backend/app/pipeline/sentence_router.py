@@ -45,6 +45,23 @@ class SentenceRouter:
         self._synthesis_tasks: list[asyncio.Task] = []
         self._audio_sequence: int = 0  # Monotonic counter for audio ordering
         self._timer = timer
+        self._ws_closed: bool = False  # Set once WebSocket disconnect is detected
+
+    async def _safe_send(self, data: dict) -> bool:
+        """Send JSON to client, silently handling a closed WebSocket.
+
+        Returns True if sent successfully, False if the connection was closed.
+        After the first failure, all subsequent sends are skipped immediately.
+        """
+        if self._ws_closed:
+            return False
+        try:
+            await self.ws.send_json(data)
+            return True
+        except RuntimeError:
+            logger.info("WebSocket closed — skipping send (type=%s)", data.get("type"))
+            self._ws_closed = True
+            return False
 
     async def dispatch(self, sentence: ParsedSentence) -> None:
         """Dispatch a single parsed sentence.
@@ -61,13 +78,13 @@ class SentenceRouter:
         )
 
         # 1. Send emotion tag immediately
-        await self.ws.send_json({
+        await self._safe_send({
             "type": "emotion",
             "emotion": sentence.emotion,
         })
 
         # 2. Send subtitle immediately (don't wait for TTS)
-        await self.ws.send_json({
+        await self._safe_send({
             "type": "sentence",
             "emotion": sentence.emotion,
             "japanese": sentence.japanese,
@@ -126,7 +143,7 @@ class SentenceRouter:
             # Encode as base64 and send with sequence number for client ordering
             _enc_t0 = _time.perf_counter()
             audio_b64 = base64.b64encode(audio_bytes).decode("ascii")
-            await self.ws.send_json({
+            await self._safe_send({
                 "type": "audio",
                 "data": audio_b64,
                 "sequence": sequence,

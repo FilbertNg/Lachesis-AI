@@ -136,6 +136,7 @@ async def _stream_line_buffer(
     line_buffer = ""
     full_text = ""
     _first_chunk_seen = False
+    _ws_closed = False
 
     async for content in text_stream:
         if not content:
@@ -150,10 +151,15 @@ async def _stream_line_buffer(
         line_buffer += content
 
         # Send raw text chunk to frontend immediately for partial display
-        await websocket.send_json({
-            "type": "raw_text",
-            "text": content,
-        })
+        if not _ws_closed:
+            try:
+                await websocket.send_json({
+                    "type": "raw_text",
+                    "text": content,
+                })
+            except RuntimeError:
+                logger.info("WebSocket closed during streaming — continuing to collect text")
+                _ws_closed = True
 
         # Split on newlines — last segment may be incomplete
         lines = line_buffer.split(_STREAM_BUFFER_SEPARATOR)
@@ -179,14 +185,17 @@ async def _stream_line_buffer(
             for sentence in sentences:
                 if router:
                     await router.dispatch(sentence)
-                else:
-                    await websocket.send_json({
-                        "type": "sentence",
-                        "emotion": sentence.emotion,
-                        "japanese": sentence.japanese,
-                        "english": sentence.english,
-                        "animation": sentence.animation,
-                    })
+                elif not _ws_closed:
+                    try:
+                        await websocket.send_json({
+                            "type": "sentence",
+                            "emotion": sentence.emotion,
+                            "japanese": sentence.japanese,
+                            "english": sentence.english,
+                            "animation": sentence.animation,
+                        })
+                    except RuntimeError:
+                        _ws_closed = True
         else:
             # Try to recover from truncated lines (max_tokens cutoff)
             recovered = try_recover_partial(line_buffer)
@@ -194,14 +203,17 @@ async def _stream_line_buffer(
                 logger.info("Recovered truncated line: %s", recovered.japanese[:60])
                 if router:
                     await router.dispatch(recovered)
-                else:
-                    await websocket.send_json({
-                        "type": "sentence",
-                        "emotion": recovered.emotion,
-                        "japanese": recovered.japanese,
-                        "english": recovered.english,
-                        "animation": recovered.animation,
-                    })
+                elif not _ws_closed:
+                    try:
+                        await websocket.send_json({
+                            "type": "sentence",
+                            "emotion": recovered.emotion,
+                            "japanese": recovered.japanese,
+                            "english": recovered.english,
+                            "animation": recovered.animation,
+                        })
+                    except RuntimeError:
+                        _ws_closed = True
 
     return full_text
 
@@ -271,13 +283,19 @@ async def handle_text_chat(
             await router.flush()
             timer.mark("tts_flush")
 
-        await websocket.send_json({"type": "done"})
-        timer.mark("done_sent")
-        logger.info("Chat response complete (done sent)")
+        try:
+            await websocket.send_json({"type": "done"})
+            timer.mark("done_sent")
+            logger.info("Chat response complete (done sent)")
+        except RuntimeError:
+            logger.info("WebSocket closed before 'done' could be sent")
 
     except Exception as e:
         logger.error("Error in text chat handler: %s", e, exc_info=True)
-        await websocket.send_json({"type": "error", "message": str(e)})
+        try:
+            await websocket.send_json({"type": "error", "message": str(e)})
+        except RuntimeError:
+            logger.info("WebSocket closed — cannot send error to client")
 
     # ── Timing report ──
     timer.mark("chat_exit")
