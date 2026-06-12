@@ -18,11 +18,18 @@ interface ChatBoxProps {
 }
 
 export function ChatBox({ chatHistory, isStreaming }: ChatBoxProps) {
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const chatBoxRef = useRef<HTMLDivElement>(null);
 
-  // Auto-scroll to bottom on new messages
+  // Auto-scroll to bottom on new messages.
+  // Uses scrollTo on the chat-box element directly instead of scrollIntoView
+  // on a child ref — scrollIntoView propagates up through ALL ancestor scroll
+  // containers (including overflow:hidden ones), which was scrolling the
+  // split-layout parent and creating a gap at the bottom.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    const el = chatBoxRef.current;
+    if (el) {
+      el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+    }
   }, [chatHistory]);
 
   if (chatHistory.length === 0 && !isStreaming) {
@@ -34,7 +41,7 @@ export function ChatBox({ chatHistory, isStreaming }: ChatBoxProps) {
   }
 
   return (
-    <div className="chat-box">
+    <div className="chat-box" ref={chatBoxRef}>
       {chatHistory.map((msg, i) => {
         if (msg.role === "user") {
           return (
@@ -81,7 +88,6 @@ export function ChatBox({ chatHistory, isStreaming }: ChatBoxProps) {
             </div>
           </div>
         )}
-      <div ref={bottomRef} />
     </div>
   );
 }
