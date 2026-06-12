@@ -288,7 +288,7 @@
   border: 1px solid var(--accent);
   border-radius: 8px;
   background: var(--accent);
-  color: white;
+  color: var(--bg);
   font-size: 0.85rem;
   font-weight: 600;
   cursor: pointer;
@@ -464,7 +464,7 @@
   border: 1px solid var(--accent);
   border-radius: 8px;
   background: var(--accent);
-  color: white;
+  color: var(--bg);
   font-size: 0.82rem;
   font-weight: 600;
   cursor: pointer;
@@ -504,7 +504,7 @@
 
 .anim-test-btn {
   background: var(--accent);
-  color: white;
+  color: var(--bg);
   border: none;
   border-radius: 4px;
   padding: 2px 8px;
@@ -565,7 +565,7 @@
 
 .anim-desc-save {
   background: var(--accent);
-  color: white;
+  color: var(--bg);
   border: none;
   border-radius: 4px;
   padding: 3px 10px;
@@ -785,7 +785,7 @@
 .toggle-btn.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: white;
+  color: var(--bg);
 }
 
 .toggle-btn:hover:not(.active) {
@@ -813,7 +813,7 @@
 .lang-mode-btn.active {
   background: var(--accent);
   border-color: var(--accent);
-  color: white;
+  color: var(--bg);
 }
 
 .lang-mode-btn:hover:not(.active) {
@@ -865,7 +865,7 @@
 
 .badge-active {
   background: var(--accent);
-  color: white;
+  color: var(--bg);
 }
 
 .badge-default {

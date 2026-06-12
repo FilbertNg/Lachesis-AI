@@ -41,7 +41,7 @@
   margin: 10px 12px;
   padding: 8px;
   background: var(--accent);
-  color: white;
+  color: var(--bg);
   border: none;
   border-radius: 8px;
   font-size: 0.85rem;
