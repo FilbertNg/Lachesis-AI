@@ -17,6 +17,8 @@ from app.llm.parser import ParsedSentence
 from app.tts.emotion_modulation import modulate
 from app.timing import Timer
 
+from starlette.websockets import WebSocketDisconnect
+
 if TYPE_CHECKING:
     from fastapi import WebSocket
     from app.tts.bert_vits import TTSEngine
@@ -58,7 +60,7 @@ class SentenceRouter:
         try:
             await self.ws.send_json(data)
             return True
-        except RuntimeError:
+        except (RuntimeError, WebSocketDisconnect):
             logger.info("WebSocket closed — skipping send (type=%s)", data.get("type"))
             self._ws_closed = True
             return False

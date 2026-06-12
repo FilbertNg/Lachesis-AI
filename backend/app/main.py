@@ -852,6 +852,15 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 await finalize_session(session.session_id, session.user_id)
             except Exception as e:
                 logger.warning("Failed to finalize session %s: %s", session.session_id[:8], e)
+    except RuntimeError:
+        # "WebSocket is not connected" from receive_json() after client disconnected
+        logger.info("WebSocket client disconnected [%s]", session.character.id)
+        if session.conversation_created:
+            try:
+                update_conversation_count(session.session_id, session.user_id)
+                await finalize_session(session.session_id, session.user_id)
+            except Exception as e:
+                logger.warning("Failed to finalize session %s: %s", session.session_id[:8], e)
     except Exception as e:
         logger.error("WebSocket error: %s", e, exc_info=True)
 

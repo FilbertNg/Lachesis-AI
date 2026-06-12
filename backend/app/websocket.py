@@ -15,6 +15,7 @@ import uuid
 from typing import TYPE_CHECKING
 
 from fastapi import WebSocket
+from starlette.websockets import WebSocketDisconnect
 
 from app.characters import get_character, CHARACTERS
 from app.characters import CharacterProfile
@@ -157,7 +158,7 @@ async def _stream_line_buffer(
                     "type": "raw_text",
                     "text": content,
                 })
-            except RuntimeError:
+            except (RuntimeError, WebSocketDisconnect):
                 logger.info("WebSocket closed during streaming — continuing to collect text")
                 _ws_closed = True
 
@@ -194,7 +195,7 @@ async def _stream_line_buffer(
                             "english": sentence.english,
                             "animation": sentence.animation,
                         })
-                    except RuntimeError:
+                    except (RuntimeError, WebSocketDisconnect):
                         _ws_closed = True
         else:
             # Try to recover from truncated lines (max_tokens cutoff)
@@ -212,7 +213,7 @@ async def _stream_line_buffer(
                             "english": recovered.english,
                             "animation": recovered.animation,
                         })
-                    except RuntimeError:
+                    except (RuntimeError, WebSocketDisconnect):
                         _ws_closed = True
 
     return full_text
@@ -287,14 +288,14 @@ async def handle_text_chat(
             await websocket.send_json({"type": "done"})
             timer.mark("done_sent")
             logger.info("Chat response complete (done sent)")
-        except RuntimeError:
+        except (RuntimeError, WebSocketDisconnect):
             logger.info("WebSocket closed before 'done' could be sent")
 
     except Exception as e:
         logger.error("Error in text chat handler: %s", e, exc_info=True)
         try:
             await websocket.send_json({"type": "error", "message": str(e)})
-        except RuntimeError:
+        except (RuntimeError, WebSocketDisconnect):
             logger.info("WebSocket closed — cannot send error to client")
 
     # ── Timing report ──
