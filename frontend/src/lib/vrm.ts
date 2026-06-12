@@ -99,31 +99,28 @@ export function buildExpressionMap(vrm: VRM): VRMExpressionInfo {
   }
 
   // Enumerate available expression names
-  availableExpressions = manager.expressions?.map((e: any) => e.name) || [];
+  // CRITICAL: use expressionName (e.g. "blink"), NOT e.name ("VRMExpression_blink").
+  // The expressionManager.setValue() uses expressionName as its lookup key.
+  // e.name is only the Three.js scene graph display name.
+  availableExpressions = manager.expressions?.map((e: any) => e.expressionName) || [];
   if (availableExpressions.length === 0) {
     // Fallback: try values snapshot
     availableExpressions = Object.keys(manager.values || {});
   }
 
-  // Build a lookup that strips common prefixes for easier matching.
-  // three-vrm v3 prefixes names with "VRMExpression_" for VRM 0.x models.
-  const stripPrefix = (name: string) => name.replace(/^VRMExpression_/, "");
-  const stripped = availableExpressions.map(stripPrefix);
-
   console.log("[VRM] Available expressions:", availableExpressions);
-  console.log("[VRM] Stripped names:", stripped);
 
-  // Helper: find first matching candidate against both full and stripped names
+  // Helper: find first matching candidate (exact then case-insensitive)
   const find = (candidates: string[]): string => {
-    // Exact match on full names
+    // Exact match
     for (const name of candidates) {
       const idx = availableExpressions.indexOf(name);
       if (idx >= 0) return availableExpressions[idx];
     }
-    // Match against stripped names (case-insensitive)
-    const lowerStripped = stripped.map((s: string) => s.toLowerCase());
+    // Case-insensitive fallback
+    const lower = availableExpressions.map((s: string) => s.toLowerCase());
     for (const name of candidates) {
-      const idx = lowerStripped.indexOf(name.toLowerCase());
+      const idx = lower.indexOf(name.toLowerCase());
       if (idx >= 0) return availableExpressions[idx];
     }
     return "";
