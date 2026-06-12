@@ -421,6 +421,8 @@ export function startAutoBlink(vrm: VRM): void {
     return;
   }
 
+  console.log("[VRM] Auto-blink started, blinkName:", blinkName);
+
   const scheduleNext = () => {
     const delay = 3000 + Math.random() * 2000;
     blinkTimeoutId = setTimeout(() => {
@@ -437,7 +439,7 @@ export function startAutoBlink(vrm: VRM): void {
       blinkClearId = setTimeout(() => {
         manager.setValue(blinkName, 0);
         scheduleNext();
-      }, 150);
+      }, 180);
     }, delay);
   };
 
