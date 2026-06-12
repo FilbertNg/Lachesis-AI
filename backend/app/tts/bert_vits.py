@@ -30,11 +30,14 @@ DEFAULT_STYLE = "Neutral"
 EMOTION_STYLE_MAP: dict[str, str] = {
     "happy": "Happy",
     "sad": "Sad",
-    "thinking": "Neutral",
     "angry": "Angry",
     "surprise": "Surprise",
-    "shy": "Sad",
     "neutral": "Neutral",
+    "playful": "Happy",
+    "relaxed": "Neutral",
+    # Legacy (backward compat)
+    "thinking": "Neutral",
+    "shy": "Happy",
 }
 
 # Timeout for TTS requests (seconds)

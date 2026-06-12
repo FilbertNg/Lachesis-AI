@@ -737,12 +737,27 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         "type": "character_changed",
                         "character": new_char.to_api_dict(),
                     })
+                    await websocket.send_json({
+                        "type": "emotion_palette",
+                        "emotions": session.vrm_palette,
+                        "has_wink": session.vrm_has_wink,
+                    })
                     logger.info("Character switched to: %s", new_char.name)
                 else:
                     await websocket.send_json({
                         "type": "error",
                         "message": f"Unknown character: {character_id}",
                     })
+
+            elif msg_type == "vrm_palette":
+                session.vrm_palette = data.get("emotions", ["happy", "sad", "angry", "neutral"])
+                session.vrm_has_wink = data.get("has_wink", False)
+                # Send back the confirmed palette to frontend
+                await websocket.send_json({
+                    "type": "emotion_palette",
+                    "emotions": session.vrm_palette,
+                    "has_wink": session.vrm_has_wink,
+                })
 
             elif msg_type == "get_characters":
                 await websocket.send_json({

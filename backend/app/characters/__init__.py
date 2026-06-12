@@ -15,17 +15,17 @@ CHARACTERS_DIR = Path(__file__).parent
 # ── Validation constants ──────────────────────────────────────────────────────
 _ID_RE = re.compile(r"^[a-z0-9-]+$")
 _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
-_VALID_EMOTIONS = {"happy", "sad", "thinking", "angry", "surprise", "shy", "neutral"}
+CANONICAL_EMOTIONS = {"happy", "sad", "angry", "surprise", "neutral", "playful", "relaxed"}
 
 # Default emotion map (used when not provided)
 _DEFAULT_EMOTION_MAP = {
     "happy": "Happy",
     "sad": "Sad",
-    "thinking": "Neutral",
     "angry": "Angry",
     "surprise": "Surprise",
-    "shy": "Sad",
     "neutral": "Neutral",
+    "playful": "Happy",
+    "relaxed": "Neutral",
 }
 
 
@@ -243,13 +243,13 @@ def _build_and_validate_character(data: dict[str, Any], *, is_update: bool = Fal
     if not primary or not isinstance(primary, list):
         errors.append("'personality.emotional_tendencies.primary' must have at least 1 emotion")
     elif primary:
-        invalid = set(primary) - _VALID_EMOTIONS
+        invalid = set(primary) - CANONICAL_EMOTIONS
         if invalid:
             errors.append(f"Invalid primary emotions: {invalid}")
 
     rare = tendencies.get("r", [])
     if isinstance(rare, list) and rare:
-        invalid = set(rare) - _VALID_EMOTIONS
+        invalid = set(rare) - CANONICAL_EMOTIONS
         if invalid:
             errors.append(f"Invalid rare emotions: {invalid}")
 

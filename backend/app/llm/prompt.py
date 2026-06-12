@@ -34,15 +34,9 @@ EMO:<emotion>|JP:<japanese text>|EN:<english translation>
 
 Rules:
 - Each line is exactly ONE sentence
-- <emotion> must be one of: happy, sad, thinking, angry, surprise, shy, neutral
-- These emotions control the TTS voice style:
-    happy → cheerful/upbeat voice
-    sad → melancholic/soft voice
-    thinking → calm/neutral voice (use for internal thoughts)
-    angry → forceful/agitated voice
-    surprise → shocked/amazed voice
-    shy → timid/quiet voice
-    neutral → conversational default voice
+- <emotion> must be one of: {{emotion_list}}
+- These emotions control the voice and facial expression:
+{{emotion_descriptions}}
 - JP is your actual Japanese dialogue in YOUR speaking style (keep under 100 chars per line)
 - EN is a natural English translation of the JP line
 - Stay in character at ALL TIMES — your personality, background, and speaking style must be consistent
@@ -78,6 +72,26 @@ Dislikes: {{dislikes}}
 Relationship with user: {{relationship_attitude}}
 First impression when meeting the user: {{first_impression}}
 """
+
+
+EMOTION_DESCRIPTIONS = {
+    "happy": "cheerful/upbeat voice",
+    "sad": "melancholic/soft voice",
+    "angry": "forceful/agitated voice",
+    "surprise": "shocked/amazed voice",
+    "neutral": "conversational default voice",
+    "playful": "mischievous/teasing voice",
+    "relaxed": "calm/serene voice",
+}
+
+
+def _build_emotion_descriptions(palette: list[str] | None) -> str:
+    emotions = palette or ["happy", "sad", "angry", "neutral"]
+    lines = []
+    for emo in emotions:
+        desc = EMOTION_DESCRIPTIONS.get(emo, "conversational voice")
+        lines.append(f"    {emo} → {desc}")
+    return "\n".join(lines)
 
 
 def _build_animation_list() -> str:
@@ -116,10 +130,12 @@ def _build_example_dialogue(character: CharacterProfile) -> str:
     return "\n".join(lines)
 
 
-def build_system_prompt(character: CharacterProfile) -> str:
+def build_system_prompt(character: CharacterProfile, palette: list[str] | None = None, has_wink: bool = False) -> str:
     """Build a system prompt from a character profile.
 
     Fills the template with character-specific data.
+    Optionally accepts a palette of emotions derived from the VRM model's
+    available expressions, and whether the model supports winking.
     """
     traits_str = ", ".join(character.traits)
     catchphrases_str = " | ".join(character.catchphrases)
@@ -129,7 +145,11 @@ def build_system_prompt(character: CharacterProfile) -> str:
     rare = ", ".join(character.emotional_tendencies.get("rare", []))
     emotional_desc = character.emotional_tendencies.get("description", "")
 
-    return PROMPT_TEMPLATE.replace("{{name}}", character.name) \
+    palette = palette or ["happy", "sad", "angry", "neutral"]
+    emotion_list_str = ", ".join(palette)
+    emotion_descriptions_str = _build_emotion_descriptions(palette)
+
+    prompt = PROMPT_TEMPLATE.replace("{{name}}", character.name) \
         .replace("{{name_en}}", character.name_en) \
         .replace("{{tagline}}", character.tagline) \
         .replace("{{age}}", str(character._data.get("age", "?"))) \
@@ -147,7 +167,21 @@ def build_system_prompt(character: CharacterProfile) -> str:
         .replace("{{dislikes}}", dislikes_str) \
         .replace("{{relationship_attitude}}", character.relationship.get("attitude", "")) \
         .replace("{{first_impression}}", character.relationship.get("first_impression", "")) \
-        .replace("{{animation_list}}", _build_animation_list())
+        .replace("{{animation_list}}", _build_animation_list()) \
+        .replace("{{emotion_list}}", emotion_list_str) \
+        .replace("{{emotion_descriptions}}", emotion_descriptions_str)
+
+    # Conditionally add wink section
+    if has_wink:
+        wink_section = """
+## Winking (optional)
+You can wink by adding WINK:left or WINK:right to a sentence.
+Format: EMO:<emotion>|WINK:<left|right>|JP:<text>|EN:<text>
+Use sparingly — only when being playful, teasing, or affectionate.
+"""
+        prompt = prompt.replace("## Tools", wink_section + "\n## Tools")
+
+    return prompt
 
 
 # ── Backward compatibility ────────────────────────────────────────────────

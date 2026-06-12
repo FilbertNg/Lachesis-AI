@@ -2,7 +2,7 @@
   "_comment": "Emotion-based TTS parameter modulation. Applied ON TOP of character baseline values.",
   "_how_it_works": "final_length = character.length + length_add | final_sdp = character.sdp_ratio + sdp_add | final_style_weight = character.style_weight * style_mult",
   "_ranges": "length: 0.5–2.0 (lower=faster) | sdp_ratio: 0.0–1.0 (higher=more expressive) | style_weight: 0.0+ (higher=stronger emotion)",
-  "_tips": "Keep deltas small. Characters should sound like themselves across all emotions. Listen-test all 21 combos (7 emotions × 3 characters).",
+  "_tips": "Keep deltas small. Characters should sound like themselves across all emotions.",
 
   "happy": {
     "description": "Cheerful, upbeat — slightly faster, more expressive",
@@ -10,44 +10,50 @@
     "sdp_add": 0.05,
     "style_mult": 1.2
   },
-
   "surprise": {
     "description": "Shocked, amazed — fastest, most expressive",
     "length_add": -0.10,
     "sdp_add": 0.10,
     "style_mult": 1.3
   },
-
   "angry": {
     "description": "Agitated, forceful — slightly faster, intense, maximum expression",
     "length_add": -0.05,
     "sdp_add": 0.15,
     "style_mult": 1.5
   },
-
   "sad": {
     "description": "Melancholic, soft — slower, subdued, gentler",
     "length_add": 0.10,
     "sdp_add": -0.10,
     "style_mult": 0.7
   },
-
-  "thinking": {
-    "description": "Internal thought — slightly slower, flat, calm",
-    "length_add": 0.05,
-    "sdp_add": -0.15,
-    "style_mult": 0.6
-  },
-
   "neutral": {
     "description": "Conversational default — no modulation, character baseline only",
     "length_add": 0.0,
     "sdp_add": 0.0,
     "style_mult": 1.0
   },
-
+  "playful": {
+    "description": "Mischievous, teasing — slightly faster, more expressive",
+    "length_add": -0.02,
+    "sdp_add": 0.05,
+    "style_mult": 1.1
+  },
+  "relaxed": {
+    "description": "Calm, serene — slightly slower, subdued",
+    "length_add": 0.03,
+    "sdp_add": -0.05,
+    "style_mult": 0.8
+  },
+  "thinking": {
+    "description": "Legacy — use neutral or relaxed instead",
+    "length_add": 0.05,
+    "sdp_add": -0.15,
+    "style_mult": 0.6
+  },
   "shy": {
-    "description": "Timid, quiet — slightly slower, softer",
+    "description": "Legacy — use playful or happy instead",
     "length_add": 0.05,
     "sdp_add": -0.05,
     "style_mult": 0.8

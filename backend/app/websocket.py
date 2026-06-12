@@ -71,6 +71,8 @@ class SessionState:
         self.session_id: str = uuid.uuid4().hex[:16]  # Short unique session ID
         self.user_id: int = 1  # Default user for now
         self.conversation_created: bool = False  # Lazy: True after first chat creates DB record
+        self.vrm_palette: list[str] = ["happy", "sad", "angry", "neutral"]  # safe defaults
+        self.vrm_has_wink: bool = False
 
     def add_message(self, role: str, content: str) -> None:
         """Add a message to conversation history, trimming old messages."""
@@ -225,7 +227,7 @@ async def handle_text_chat(
     timer.mark("ensure_conversation")
 
     character = session.character
-    system_prompt = build_system_prompt(character)
+    system_prompt = build_system_prompt(character, palette=session.vrm_palette, has_wink=session.vrm_has_wink)
     timer.mark("build_prompt")
 
     # Inject memory block into system prompt (with character perspective + relevance filtering)
