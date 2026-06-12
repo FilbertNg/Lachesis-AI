@@ -8,6 +8,7 @@ import { useState } from "react";
 import { ListEditor } from "./ListEditor";
 import { ColorPicker } from "./ColorPicker";
 import { VrmUploader } from "./VrmUploader";
+import { TtsTestArea } from "./TtsTestArea";
 import type { useCharacterCreate } from "../../hooks/useCharacterCreate";
 
 // ── Accordion Section ──────────────────────────────────────────────────────────
@@ -405,6 +406,14 @@ export function CharacterForm({ ctx }: CharacterFormProps) {
             <span className="slider-value">{form.tts.style_weight.toFixed(2)}</span>
           </div>
         </Field>
+
+        <TtsTestArea
+          modelName={form.tts.model_name}
+          ttsModels={ttsModels}
+          sdpRatio={form.tts.sdp_ratio}
+          length={form.tts.length}
+          styleWeight={form.tts.style_weight}
+        />
       </Section>
 
       {/* ── Section 6: Avatar / VRM ──────────────────────────────────────── */}

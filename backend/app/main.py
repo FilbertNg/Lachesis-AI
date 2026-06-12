@@ -192,6 +192,58 @@ async def list_tts_models() -> list[dict]:
         return []
 
 
+@app.post("/tts/test")
+async def test_tts(body: dict) -> dict:
+    """Synthesize a test voice sample for character creation.
+
+    Accepts the same parameters as the SBV2 ``/voice`` endpoint and returns
+    base64-encoded WAV audio.  Calls the TTS server directly (does not use
+    the global TTSEngine) so the model can be freely chosen.
+    """
+    import base64 as _base64
+    from fastapi.responses import JSONResponse
+
+    from app.tts.bert_vits import SBV2_API_URL
+
+    text = body.get("text", "").strip()
+    if not text:
+        return JSONResponse(status_code=422, content={"detail": "Text is required"})
+
+    model_name = body.get("model_name", "jvnv-F1-jp")
+    style = body.get("style", "Neutral")
+    sdp_ratio = max(0.0, min(1.0, float(body.get("sdp_ratio", 0.2))))
+    length = max(0.5, min(2.0, float(body.get("length", 1.0))))
+    style_weight = max(0.0, min(2.0, float(body.get("style_weight", 1.0))))
+
+    try:
+        import httpx as _httpx
+
+        async with _httpx.AsyncClient(timeout=30.0) as client:
+            resp = await _httpx.AsyncClient.get(
+                client,
+                f"{SBV2_API_URL}/voice",
+                params={
+                    "text": text,
+                    "model_name": model_name,
+                    "style": style,
+                    "sdp_ratio": sdp_ratio,
+                    "length": length,
+                    "style_weight": style_weight,
+                    "language": "JP",
+                },
+            )
+            resp.raise_for_status()
+
+        audio_b64 = _base64.b64encode(resp.content).decode("ascii")
+        return {"audio": audio_b64}
+    except Exception as e:
+        logger.warning("TTS test synthesis failed: %s", e)
+        return JSONResponse(
+            status_code=502,
+            content={"detail": f"TTS synthesis failed: {e}"},
+        )
+
+
 @app.get("/tts/pacing")
 async def get_tts_pacing() -> dict:
     """Return current emotion modulation deltas."""

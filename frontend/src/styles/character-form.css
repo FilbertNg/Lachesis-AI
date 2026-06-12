@@ -588,3 +588,101 @@
     min-width: unset;
   }
 }
+
+/* ── TTS Voice Test Area ───────────────────────────────────────────────── */
+
+.tts-test-area {
+  margin-top: 20px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.tts-test-divider {
+  display: none;
+}
+
+.tts-test-header {
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 12px;
+  background: linear-gradient(135deg, var(--accent), #d4a5a4);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+.tts-test-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.tts-test-play-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 24px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--bg);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  outline: none;
+}
+
+.tts-test-play-btn:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.tts-test-play-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* Loading state: outline style with spinner */
+.tts-test-play-btn--loading {
+  background: transparent;
+  color: var(--accent);
+}
+
+/* Playing state: subtle accent background */
+.tts-test-play-btn--playing {
+  background: rgba(234, 154, 151, 0.15);
+  color: var(--accent);
+}
+
+.tts-test-icon {
+  font-size: 12px;
+  line-height: 1;
+}
+
+/* Spinner for loading state */
+.tts-test-spinner {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid var(--accent);
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+/* Sound wave animation for playing state */
+.tts-test-wave {
+  animation: pulse 1s ease-in-out infinite;
+  font-size: 14px;
+}
+
+.tts-test-error {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(239, 68, 68, 0.15);
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  color: #f87171;
+  font-size: 13px;
+}
