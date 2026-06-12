@@ -6,6 +6,7 @@
  * at load time and building a dynamic mapping.
  */
 import type { VRM } from "@pixiv/three-vrm";
+import { onAnimationStateChange } from "./vrmAnimation";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -21,10 +22,11 @@ export type ExpressionSet = Record<string, number>;
  * The builder tries each candidate in order and picks the first match.
  */
 const EMOTION_CANDIDATES: Record<string, string[]> = {
-  happy:     ["happy", "Happy", "Joy", "joy", "Fun", "fun"],
+  happy:     ["happy", "Happy", "Joy", "joy"],
   sad:       ["sad", "Sad", "Sorrow", "sorrow"],
   angry:     ["angry", "Angry"],
-  surprised: ["surprised", "Surprised", "Surprise", "surprise", "happy", "Happy"],
+  surprise:  ["surprised", "Surprised", "Surprise", "surprise"],
+  playful:   ["Fun", "fun"],
   relaxed:   ["relaxed", "Relaxed"],
   neutral:   [],  // neutral = clear all expressions
 };
@@ -35,6 +37,21 @@ const LIP_SYNC_CANDIDATES = ["aa", "A", "a", "Aa"];
 /** Candidate names for blink expression. */
 const BLINK_CANDIDATES = ["blink", "Blink", "BLINK"];
 
+/** Candidate names for left wink expression. */
+const BLINK_L_CANDIDATES = ["Blink_L", "blinkLeft", "blink_L", "blink_l"];
+
+/** Candidate names for right wink expression. */
+const BLINK_R_CANDIDATES = ["Blink_R", "blinkRight", "blink_R", "blink_r"];
+
+/** Candidate names for viseme (mouth shape) expressions. */
+const VISEME_CANDIDATES: Record<string, string[]> = {
+  A: ["A", "aa"],
+  I: ["I", "ih"],
+  U: ["U", "ou"],
+  E: ["E", "ee"],
+  O: ["O", "oh"],
+};
+
 /** The resolved expression name for each standard emotion (model-specific). */
 let resolvedMap: Record<string, string> = {};
 
@@ -44,8 +61,29 @@ let lipSyncName = "";
 /** The resolved blink expression name. */
 let blinkName = "";
 
+/** The resolved left blink expression name (for winking). */
+let blinkLName = "";
+
+/** The resolved right blink expression name (for winking). */
+let blinkRName = "";
+
+/** The resolved viseme expression names (canonical → VRM name). */
+let resolvedVisemeNames: Record<string, string> = {};
+
 /** All expression names available in the current model. */
 let availableExpressions: string[] = [];
+
+/** Information about a VRM model's expression capabilities. */
+export interface VRMExpressionInfo {
+  /** Canonical emotion names that have VRM bindings. */
+  emotions: string[];
+  /** Whether the model supports winking (Blink_L and Blink_R). */
+  hasWink: boolean;
+  /** Whether the model supports blinking. */
+  hasBlink: boolean;
+  /** Available viseme names (canonical: A, I, U, E, O). */
+  visemes: string[];
+}
 
 /**
  * Build the expression mapping by detecting what the loaded VRM model provides.
@@ -53,11 +91,11 @@ let availableExpressions: string[] = [];
  * Must be called once after loading a VRM model, before any calls to
  * applyEmotion / updateLipSync / startAutoBlink.
  */
-export function buildExpressionMap(vrm: VRM): void {
+export function buildExpressionMap(vrm: VRM): VRMExpressionInfo {
   const manager = vrm.expressionManager;
   if (!manager) {
     console.warn("[VRM] No expression manager found in model");
-    return;
+    return { emotions: ["neutral"], hasWink: false, hasBlink: false, visemes: [] };
   }
 
   // Enumerate available expression names
@@ -113,6 +151,33 @@ export function buildExpressionMap(vrm: VRM): void {
       console.warn(`[VRM] No expression found for emotion "${emotion}" (tried: ${EMOTION_CANDIDATES[emotion]?.join(", ")})`);
     }
   }
+
+  // Resolve wink expressions
+  blinkLName = find(BLINK_L_CANDIDATES);
+  blinkRName = find(BLINK_R_CANDIDATES);
+
+  // Resolve viseme expressions
+  resolvedVisemeNames = {};
+  for (const [viseme, candidates] of Object.entries(VISEME_CANDIDATES)) {
+    const resolved = find(candidates);
+    if (resolved) resolvedVisemeNames[viseme] = resolved;
+  }
+
+  // Build expression info for reporting to backend
+  const emotions: string[] = [];
+  for (const [emotion, name] of Object.entries(resolvedMap)) {
+    if (name) emotions.push(emotion);
+  }
+  if (emotions.length === 0) emotions.push("neutral");
+
+  const info: VRMExpressionInfo = {
+    emotions,
+    hasWink: !!(blinkLName && blinkRName),
+    hasBlink: !!blinkName,
+    visemes: Object.keys(resolvedVisemeNames),
+  };
+  console.log("[VRM] Expression info:", info);
+  return info;
 }
 
 // ── Emotion → VRM Expression Application ──────────────────────────────────────
@@ -140,16 +205,7 @@ export function applyEmotion(vrm: VRM, emotion: string): void {
   }
 
   // Apply new emotion using resolved expression names
-  if (emotion === "shy") {
-    // Shy = blend of happy + sad
-    const happyExpr = resolvedMap.happy;
-    const sadExpr = resolvedMap.sad;
-    if (happyExpr) manager.setValue(happyExpr, 0.3);
-    if (sadExpr) manager.setValue(sadExpr, 0.3);
-  } else if (emotion === "thinking") {
-    const relaxedExpr = resolvedMap.relaxed;
-    if (relaxedExpr) manager.setValue(relaxedExpr, 0.8);
-  } else if (emotion === "neutral") {
+  if (emotion === "neutral") {
     // Already cleared above
   } else {
     const exprName = resolvedMap[emotion];
@@ -169,6 +225,33 @@ export function resetEmotionCache(): void {
   lastAppliedEmotion = "";
 }
 
+/**
+ * Trigger a wink animation on the VRM model.
+ *
+ * Sets Blink_L or Blink_R to 1.0 for ~300ms, then clears it.
+ * Pauses auto-blink during the wink to avoid conflicts.
+ */
+export function triggerWink(vrm: VRM, side: "left" | "right"): void {
+  const manager = vrm.expressionManager;
+  if (!manager) return;
+
+  const exprName = side === "left" ? blinkLName : blinkRName;
+  if (!exprName) {
+    console.warn(`[VRM] Wink ${side} not available on this model`);
+    return;
+  }
+
+  // Pause auto-blink during wink
+  if (blinkName) {
+    manager.setValue(blinkName, 0);
+  }
+
+  manager.setValue(exprName, 1.0);
+  setTimeout(() => {
+    manager.setValue(exprName, 0);
+  }, 300);
+}
+
 // ── Lip Sync ──────────────────────────────────────────────────────────────────
 
 /** How quickly the mouth opens/closes (higher = snappier). */
@@ -178,25 +261,79 @@ const LERP_SPEED = 0.3;
 let currentMouthValue = 0;
 
 /**
- * Update VRM lip sync from audio amplitude.
+ * Update VRM lip sync from audio amplitude and optional viseme timeline.
  *
- * Drives the model's lip sync expression (detected at load time)
- * by amplitude (0–1). Coexists with emotion expressions.
+ * When a viseme timeline is active, uses the current viseme shape for mouth
+ * form and amplitude for intensity. Without a timeline, falls back to the
+ * legacy single-expression amplitude mode.
  */
 export function updateLipSync(vrm: VRM, amplitude: number): void {
-  if (!lipSyncName) return;
-
   const manager = vrm.expressionManager;
   if (!manager) return;
 
-  currentMouthValue += (amplitude - currentMouthValue) * LERP_SPEED;
-  const clamped = Math.max(0, Math.min(1, currentMouthValue));
-  manager.setValue(lipSyncName, clamped);
+  if (visemeTimeline && Object.keys(resolvedVisemeNames).length > 0) {
+    // Viseme-based lip sync
+    const elapsedSec = (performance.now() - visemeStartTime) / 1000;
+
+    // Find current viseme
+    let currentViseme = "A";
+    for (const keyframe of visemeTimeline) {
+      if (elapsedSec >= keyframe.startTime) {
+        currentViseme = keyframe.viseme;
+      } else {
+        break;
+      }
+    }
+
+    const intensity = Math.max(0, Math.min(1, amplitude));
+
+    // Clear all visemes
+    for (const name of Object.values(resolvedVisemeNames)) {
+      manager.setValue(name, 0);
+    }
+
+    // Apply current viseme with amplitude intensity
+    const targetName = resolvedVisemeNames[currentViseme];
+    if (targetName) {
+      manager.setValue(targetName, intensity);
+    }
+  } else {
+    // Legacy: single-expression amplitude mode
+    if (!lipSyncName) return;
+    currentMouthValue += (amplitude - currentMouthValue) * LERP_SPEED;
+    const clamped = Math.max(0, Math.min(1, currentMouthValue));
+    manager.setValue(lipSyncName, clamped);
+  }
 }
 
 /** Reset lip sync state (e.g., when switching models). */
 export function resetLipSync(): void {
   currentMouthValue = 0;
+}
+
+// ── Viseme Lip Sync ────────────────────────────────────────────────────────
+
+/** Current viseme timeline (set when audio starts playing). */
+let visemeTimeline: Array<{ viseme: string; startTime: number }> | null = null;
+
+/** Timestamp when viseme audio started playing. */
+let visemeStartTime: number = 0;
+
+/**
+ * Set the viseme timeline for lip sync.
+ * Called when TTS audio starts playing, with vowels extracted from JP text
+ * and timing computed from audio duration.
+ */
+export function setVisemeTimeline(
+  timeline: Array<{ viseme: string; startTime: number }>,
+): void {
+  visemeTimeline = timeline;
+  visemeStartTime = performance.now();
+}
+
+/** Clear the viseme timeline (when audio stops). */
+export function clearVisemeTimeline(): void {
+  visemeTimeline = null;
 }
 
 // ── Idle Animation ────────────────────────────────────────────────────────────
@@ -263,11 +400,18 @@ export function updateIdleAnimation(vrm: VRM, time: number): void {
 let blinkTimeoutId: ReturnType<typeof setTimeout> | null = null;
 let blinkClearId: ReturnType<typeof setTimeout> | null = null;
 
+/** Unsubscribe function for animation state changes (stored for cleanup). */
+let animStateUnsub: (() => void) | null = null;
+
+/** Whether blink is currently paused due to VRMA animation. */
+let blinkPaused = false;
+
 /**
  * Start an auto-blink timer for a VRM model.
  *
  * Fires every 3–5 seconds (randomized), setting the blink expression
  * to 1.0 for 150ms, then back to 0.
+ * Automatically pauses during VRMA animations and resumes after.
  */
 export function startAutoBlink(vrm: VRM): void {
   stopAutoBlink();
@@ -280,6 +424,12 @@ export function startAutoBlink(vrm: VRM): void {
   const scheduleNext = () => {
     const delay = 3000 + Math.random() * 2000;
     blinkTimeoutId = setTimeout(() => {
+      // Skip if paused by animation or wink
+      if (blinkPaused) {
+        scheduleNext();
+        return;
+      }
+
       const manager = vrm.expressionManager;
       if (!manager) return;
 
@@ -292,9 +442,29 @@ export function startAutoBlink(vrm: VRM): void {
   };
 
   scheduleNext();
+
+  // Subscribe to VRMA animation state changes — pause/resume blink
+  animStateUnsub = onAnimationStateChange((animPlaying) => {
+    if (animPlaying) {
+      // Pause: cancel pending blink, don't schedule new ones
+      if (blinkTimeoutId !== null) {
+        clearTimeout(blinkTimeoutId);
+        blinkTimeoutId = null;
+      }
+      if (blinkClearId !== null) {
+        clearTimeout(blinkClearId);
+        blinkClearId = null;
+      }
+      blinkPaused = true;
+    } else {
+      // Resume: start scheduling again
+      blinkPaused = false;
+      scheduleNext();
+    }
+  });
 }
 
-/** Stop the auto-blink timer. */
+/** Stop the auto-blink timer and unsubscribe from animation state. */
 export function stopAutoBlink(): void {
   if (blinkTimeoutId !== null) {
     clearTimeout(blinkTimeoutId);
@@ -304,4 +474,9 @@ export function stopAutoBlink(): void {
     clearTimeout(blinkClearId);
     blinkClearId = null;
   }
+  if (animStateUnsub) {
+    animStateUnsub();
+    animStateUnsub = null;
+  }
+  blinkPaused = false;
 }

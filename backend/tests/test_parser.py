@@ -13,14 +13,14 @@ class TestParseSentence:
         assert result.japanese == "今日はいい天気ですね！"
         assert result.english == "The weather is nice today!"
 
-    def test_valid_thinking_emotion(self) -> None:
-        result = parse_sentence("EMO:thinking|JP:どうしようかな…|EN:What should I do...")
+    def test_valid_relaxed_emotion(self) -> None:
+        result = parse_sentence("EMO:relaxed|JP:どうしようかな…|EN:What should I do...")
         assert result is not None
-        assert result.emotion == "thinking"
+        assert result.emotion == "relaxed"
 
     def test_valid_all_emotions(self) -> None:
         """Every supported emotion should parse correctly."""
-        for emotion in ["happy", "sad", "thinking", "angry", "surprise", "shy", "neutral"]:
+        for emotion in ["happy", "sad", "angry", "surprise", "neutral", "playful", "relaxed"]:
             result = parse_sentence(f"EMO:{emotion}|JP:テスト|EN:Test")
             assert result is not None
             assert result.emotion == emotion
@@ -78,6 +78,35 @@ class TestParseSentence:
         assert result.japanese == "テスト"
         assert result.english == "a"  # Truncated at the pipe — known limitation
 
+    def test_wink_field_parsed(self) -> None:
+        result = parse_sentence("EMO:happy|WINK:right|JP:テスト|EN:Test")
+        assert result is not None
+        assert result.emotion == "happy"
+        assert result.wink == "right"
+
+    def test_wink_left(self) -> None:
+        result = parse_sentence("EMO:playful|WINK:left|JP:テスト|EN:Test")
+        assert result is not None
+        assert result.wink == "left"
+
+    def test_no_wink_by_default(self) -> None:
+        result = parse_sentence("EMO:happy|JP:テスト|EN:Test")
+        assert result is not None
+        assert result.wink is None
+
+    def test_animation_and_wink_together(self) -> None:
+        result = parse_sentence("EMO:happy|WINK:right|ANIM:greeting|JP:テスト|EN:Test")
+        assert result is not None
+        assert result.emotion == "happy"
+        assert result.wink == "right"
+        assert result.animation == "greeting"
+
+    def test_new_emotions_parse(self) -> None:
+        for emotion in ["playful", "relaxed"]:
+            result = parse_sentence(f"EMO:{emotion}|JP:テスト|EN:Test")
+            assert result is not None
+            assert result.emotion == emotion
+
 
 class TestParseStream:
     """Tests for parse_stream (multi-line chunk)."""
@@ -85,12 +114,12 @@ class TestParseStream:
     def test_multiple_lines(self) -> None:
         chunk = (
             "EMO:happy|JP:こんにちは！|EN:Hello!\n"
-            "EMO:thinking|JP:元気かな？|EN:I wonder how you are?"
+            "EMO:relaxed|JP:元気かな？|EN:I wonder how you are?"
         )
         results = parse_stream(chunk)
         assert len(results) == 2
         assert results[0].emotion == "happy"
-        assert results[1].emotion == "thinking"
+        assert results[1].emotion == "relaxed"
 
     def test_mixed_valid_and_invalid(self) -> None:
         chunk = (

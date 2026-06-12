@@ -1,5 +1,6 @@
 import { useRef, useEffect, useCallback, useState } from "react";
-import type { CharacterInfo, SentenceMessage, ServerMessage, ConversationInfo, ChatMessage } from "../types";
+import type { CharacterInfo, SentenceMessage, ServerMessage, ConversationInfo, ChatMessage, VRMPaletteMessage } from "../types";
+import type { VRMExpressionInfo } from "../lib/vrm";
 
 const backendPort = import.meta.env.VITE_BACKEND_PORT || "8000";
 const WS_URL = `ws://localhost:${backendPort}/ws`;
@@ -77,6 +78,16 @@ export interface UseWebSocketReturn {
   onChunkStart: (sequence: number) => void;
   /** Currently playing sentence sequence (for subtitle sync). */
   currentPlayingSequence: number | null;
+  /** Send the VRM expression palette to the backend for LLM prompt building. */
+  sendVRMPalette: (info: VRMExpressionInfo) => void;
+  /** Emotion palette received from backend (emotions the LLM is allowed to emit). */
+  emotionPalette: string[];
+  /** Whether the current model supports winking. */
+  hasWink: boolean;
+  /** Current wink direction ("left" or "right"), set when audio starts playing. */
+  currentWink: string | null;
+  /** Current sentence's JP text, set when audio starts playing (for viseme lip sync). */
+  currentJapaneseText: string | null;
 }
 
 export function useWebSocket(url: string = WS_URL, initialCharacterId?: string): UseWebSocketReturn {
@@ -97,8 +108,14 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
   // Track currently playing sentence for subtitle sync
   const [currentPlayingSequence, setCurrentPlayingSequence] = useState<number | null>(null);
 
-  // Map: sequence → sentence metadata (animation, emotion) for audio-synced reveal
-  const sentenceMetaRef = useRef<Map<number, { animation: string | null; emotion: string }>>(new Map());
+  // Map: sequence → sentence metadata (animation, emotion, wink, japanese) for audio-synced reveal
+  const sentenceMetaRef = useRef<Map<number, { animation: string | null; emotion: string; wink: string | null; japanese: string }>>(new Map());
+
+  // VRM palette state
+  const [emotionPalette, setEmotionPalette] = useState<string[]>(["happy", "sad", "angry", "neutral"]);
+  const [hasWink, setHasWink] = useState(false);
+  const [currentWink, setCurrentWink] = useState<string | null>(null);
+  const [currentJapaneseText, setCurrentJapaneseText] = useState<string | null>(null);
 
   // Conversation state
   const [conversations, setConversations] = useState<ConversationInfo[]>([]);
@@ -169,6 +186,8 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
           sentenceMetaRef.current.set(seq, {
             animation: data.animation ?? null,
             emotion: data.emotion,
+            wink: data.wink ?? null,
+            japanese: data.japanese,
           });
 
           setSentences((prev) => [...prev, sentenceWithSeq]);
@@ -250,6 +269,12 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
         case "history_cleared":
           setChatHistory([]);
           console.log("[WS] History cleared");
+          break;
+
+        case "emotion_palette":
+          setEmotionPalette(data.emotions);
+          setHasWink(data.has_wink);
+          console.log("[WS] Emotion palette updated:", data.emotions, "wink:", data.has_wink);
           break;
 
         case "conversation_created":
@@ -352,6 +377,10 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     if (meta) {
       if (meta.animation) setCurrentAnimation(meta.animation);
       setCurrentEmotion(meta.emotion);
+      // Trigger wink only when audio starts playing (not before)
+      setCurrentWink(meta.wink);
+      // Expose JP text for viseme lip sync
+      setCurrentJapaneseText(meta.japanese);
     }
     // Reveal the pending chat message for this sequence
     setChatHistory((prev) =>
@@ -365,6 +394,19 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
 
   const send = useCallback((data: object) => {
     wsRef.current?.send(JSON.stringify(data));
+  }, []);
+
+  /** Send VRM expression palette to backend for dynamic LLM prompt building. */
+  const sendVRMPalette = useCallback((info: VRMExpressionInfo) => {
+    const msg: VRMPaletteMessage = {
+      type: "vrm_palette",
+      emotions: info.emotions,
+      has_wink: info.hasWink,
+      has_blink: info.hasBlink,
+      visemes: info.visemes,
+    };
+    wsRef.current?.send(JSON.stringify(msg));
+    console.log("[WS] Sent VRM palette:", msg);
   }, []);
 
   const switchCharacter = useCallback((characterId: string) => {
@@ -454,5 +496,10 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     resetSession,
     onChunkStart,
     currentPlayingSequence,
+    sendVRMPalette,
+    emotionPalette,
+    hasWink,
+    currentWink,
+    currentJapaneseText,
   };
 }

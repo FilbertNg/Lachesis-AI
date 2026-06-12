@@ -41,6 +41,14 @@ export interface ResetSessionMessage {
   type: "reset_session";
 }
 
+export interface VRMPaletteMessage {
+  type: "vrm_palette";
+  emotions: string[];
+  has_wink: boolean;
+  has_blink: boolean;
+  visemes: string[];
+}
+
 export type ClientMessage =
   | TextMessage
   | AudioMessage
@@ -49,7 +57,8 @@ export type ClientMessage =
   | ClearHistoryMessage
   | LoadConversationMessage
   | NewConversationMessage
-  | ResetSessionMessage;
+  | ResetSessionMessage
+  | VRMPaletteMessage;
 
 // ── Server → Client ────────────────────────────────────────────────────────
 
@@ -79,6 +88,8 @@ export interface SentenceMessage {
   english: string;
   /** Optional VRMA animation ID triggered by the LLM (e.g. "greeting"). */
   animation?: string | null;
+  /** Optional wink direction: "left" or "right". */
+  wink?: string | null;
   /** Sequence number matching this sentence to its TTS audio chunk. */
   sequence?: number;
 }
@@ -125,6 +136,12 @@ export interface CharactersListMessage {
 
 export interface HistoryClearedMessage {
   type: "history_cleared";
+}
+
+export interface EmotionPaletteMessage {
+  type: "emotion_palette";
+  emotions: string[];
+  has_wink: boolean;
 }
 
 // ── Chat history (unified user + assistant messages) ──────────────────────
@@ -208,7 +225,8 @@ export type ServerMessage =
   | CharactersListMessage
   | HistoryClearedMessage
   | ConversationCreatedMessage
-  | ConversationLoadedMessage;
+  | ConversationLoadedMessage
+  | EmotionPaletteMessage;
 
 // ── Subtitle Settings ────────────────────────────────────────────────────
 

@@ -27,12 +27,12 @@
     "emotional_tendencies": {
       "primary": [
         "happy",
-        "surprise",
-        "neutral"
+        "playful",
+        "surprise"
       ],
       "rare": [
         "sad",
-        "thinking"
+        "relaxed"
       ],
       "description": "Hana wears her heart on her sleeve. She's almost always upbeat and loud. When she's sad, she tries to hide it by being even more cheerful, but her cooking gets noticeably better (she cooks her feelings). Angry Hana is terrifying — she goes dead quiet and her Kansai dialect becomes razor-sharp."
     }
@@ -78,11 +78,11 @@
     "emotion_map": {
       "happy": "Happy",
       "sad": "Sad",
-      "thinking": "Neutral",
       "angry": "Angry",
       "surprise": "Surprise",
-      "shy": "Sad",
-      "neutral": "Neutral"
+      "neutral": "Neutral",
+      "playful": "Happy",
+      "relaxed": "Neutral"
     },
     "sdp_ratio": 0.3,
     "length": 0.95,

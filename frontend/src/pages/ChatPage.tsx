@@ -14,6 +14,8 @@ import { TextInput } from "../components/TextInput";
 import { ChatBox } from "../components/ChatBox";
 import { AudioPlayer } from "../components/AudioPlayer";
 import { VRMCanvas } from "../components/VRMCanvas";
+import { buildVisemeTimeline } from "../lib/viseme";
+import { setVisemeTimeline } from "../lib/vrm";
 import { ConversationSidebar } from "../components/ConversationSidebar";
 import { AvatarSubtitleBar } from "../components/AvatarSubtitleBar";
 import { VoiceDisplayPanel } from "../components/VoiceDisplayPanel";
@@ -54,6 +56,11 @@ export function ChatPage() {
     deleteConversation,
     onChunkStart,
     currentPlayingSequence,
+    sendVRMPalette,
+    emotionPalette,
+    hasWink,
+    currentWink,
+    currentJapaneseText,
   } = useWebSocket(undefined, initialCharacterId);
 
   // Sidebar toggle state
@@ -61,6 +68,16 @@ export function ChatPage() {
 
   // Amplitude for lip sync (used by VRM)
   const [amplitude, setAmplitude] = useState(0);
+
+  // Viseme lip sync: compute timeline when TTS audio starts playing
+  const handlePlaybackStart = useCallback((duration: number) => {
+    if (currentJapaneseText && duration > 0) {
+      const timeline = buildVisemeTimeline(currentJapaneseText, duration);
+      if (timeline) {
+        setVisemeTimeline(timeline.keyframes);
+      }
+    }
+  }, [currentJapaneseText]);
 
   // VRM model URL — synced from active character, can be overridden by ModelSelector
   const [modelUrl, setModelUrl] = useState<string>("");
@@ -248,13 +265,16 @@ export function ChatPage() {
         <div className="split-layout">
           {/* Left: VRM avatar */}
           <div className="avatar-panel" style={{ width: avatarWidth, position: "relative" }}>
-            <AudioPlayer audioChunk={audioChunk} audioSequence={audioSequence} onAmplitude={setAmplitude} onChunkStart={onChunkStart} />
+            <AudioPlayer audioChunk={audioChunk} audioSequence={audioSequence} onAmplitude={setAmplitude} onChunkStart={onChunkStart} onPlaybackStart={handlePlaybackStart} />
             <VRMCanvas
               modelUrl={modelUrl}
               emotion={currentEmotion}
               amplitude={amplitude}
               rotationY={activeCharacter?.rotation_y}
               animation={currentAnimation || testAnimation}
+              onPaletteDetected={sendVRMPalette}
+              wink={currentWink}
+              japaneseText={currentJapaneseText}
             />
             <AvatarSubtitleBar
               currentText={currentSubtitle}

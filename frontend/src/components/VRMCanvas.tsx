@@ -27,7 +27,12 @@ import {
   updateIdleAnimation,
   startAutoBlink,
   stopAutoBlink,
+  triggerWink,
+  setVisemeTimeline,
+  clearVisemeTimeline,
 } from "../lib/vrm";
+import type { VRMExpressionInfo } from "../lib/vrm";
+import { buildVisemeTimeline } from "../lib/viseme";
 import {
   preloadVRMAAnimations,
   retargetClipsForVRM,
@@ -54,13 +59,19 @@ interface VRMCanvasProps {
   rotationY?: number;
   /** VRMA animation ID to play (e.g. "greeting"), or null for none. */
   animation?: string | null;
+  /** Called when VRM expression palette is detected after loading a model. */
+  onPaletteDetected?: (info: VRMExpressionInfo) => void;
+  /** Wink direction ("left" or "right"), set when TTS audio starts playing. */
+  wink?: string | null;
+  /** Current sentence's JP text for viseme lip sync, set when audio starts. */
+  japaneseText?: string | null;
 }
 
 /**
  * Renders a VRM avatar inside a responsive Three.js canvas.
  * Shows a placeholder when no model URL is provided.
  */
-export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animation }: VRMCanvasProps) {
+export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animation, onPaletteDetected, wink, japaneseText }: VRMCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -252,7 +263,12 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
         vrm.springBoneManager?.reset();
 
         // Detect available expressions and build emotion→expression mapping
-        buildExpressionMap(vrm);
+        const paletteInfo = buildExpressionMap(vrm);
+
+        // Report palette to backend for dynamic LLM prompt
+        if (onPaletteDetected) {
+          onPaletteDetected(paletteInfo);
+        }
 
         // Fix VRM 0.x models that face away from the camera (auto-detects version)
         VRMUtils.rotateVRM0(vrm);
@@ -341,6 +357,7 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
       // Reset caches
       resetEmotionCache();
       resetLipSync();
+      clearVisemeTimeline();
 
       // Dispose VRM scene
       const vrm = vrmRef.current;
@@ -387,6 +404,13 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
       playAnimation(animation);
     }
   }, [animation]);
+
+  // ── Trigger wink when wink prop changes ─────────────────────────────────
+  useEffect(() => {
+    const vrm = vrmRef.current;
+    if (!vrm || !wink) return;
+    triggerWink(vrm, wink as "left" | "right");
+  }, [wink]);
 
   // ── Handle resize ───────────────────────────────────────────────────────
   useEffect(() => {

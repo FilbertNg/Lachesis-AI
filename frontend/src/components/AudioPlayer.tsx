@@ -21,11 +21,13 @@ interface AudioPlayerProps {
   onAmplitude?: (amplitude: number) => void;
   /** Callback fired when a chunk starts playing, with the backend sequence number. */
   onChunkStart?: (sequence: number) => void;
+  /** Callback fired when audio actually starts playing, with the decoded duration in seconds. */
+  onPlaybackStart?: (duration: number) => void;
   /** Callback fired when all chunks have finished playing. */
   onQueueEmpty?: () => void;
 }
 
-export function AudioPlayer({ audioChunk, audioSequence, onAmplitude, onChunkStart, onQueueEmpty }: AudioPlayerProps) {
+export function AudioPlayer({ audioChunk, audioSequence, onAmplitude, onChunkStart, onPlaybackStart, onQueueEmpty }: AudioPlayerProps) {
   const audioContextRef = useRef<AudioContext | null>(null);
   const queueRef = useRef<string[]>([]);
   const sequenceQueueRef = useRef<number[]>([]); // Parallel array: sequence per chunk
@@ -129,6 +131,9 @@ export function AudioPlayer({ audioChunk, audioSequence, onAmplitude, onChunkSta
       source.buffer = audioBuffer;
       source.connect(analyserRef.current!);
 
+      // Notify that audio is actually playing (for viseme timeline activation)
+      onPlaybackStart?.(audioBuffer.duration);
+
       // Wait for playback to finish, then play next
       await new Promise<void>((resolve) => {
         source.onended = () => resolve();
@@ -152,7 +157,7 @@ export function AudioPlayer({ audioChunk, audioSequence, onAmplitude, onChunkSta
       // Skip failed chunk and continue
       await playNext();
     }
-  }, [getAudioContext, startAmplitudeLoop, stopAmplitudeLoop, onChunkStart, onQueueEmpty]);
+  }, [getAudioContext, startAmplitudeLoop, stopAmplitudeLoop, onChunkStart, onPlaybackStart, onQueueEmpty]);
 
   // Enqueue new audio chunks
   useEffect(() => {

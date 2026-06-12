@@ -55,6 +55,31 @@ let playing = false;
 /** Look-at quaternion proxy (needed for VRMA look-at tracks). */
 let lookAtProxy: VRMLookAtQuaternionProxy | null = null;
 
+// ── Animation state callbacks ────────────────────────────────────────────────
+
+/** Subscribers notified when VRMA playback starts/stops. */
+type AnimationStateCallback = (playing: boolean) => void;
+const _stateCallbacks: AnimationStateCallback[] = [];
+
+/**
+ * Subscribe to animation state changes (play/pause/stop).
+ * Returns an unsubscribe function.
+ */
+export function onAnimationStateChange(cb: AnimationStateCallback): () => void {
+  _stateCallbacks.push(cb);
+  return () => {
+    const idx = _stateCallbacks.indexOf(cb);
+    if (idx >= 0) _stateCallbacks.splice(idx, 1);
+  };
+}
+
+/** Notify all subscribers of a state change. */
+function _notifyStateCallbacks(isPlaying: boolean): void {
+  for (const cb of _stateCallbacks) {
+    try { cb(isPlaying); } catch { /* swallow subscriber errors */ }
+  }
+}
+
 // ── Pre-loading ──────────────────────────────────────────────────────────────
 
 /**
@@ -203,6 +228,7 @@ export function playAnimation(animationId: string): number {
 
   currentAction = action;
   playing = true;
+  _notifyStateCallbacks(true);
 
   console.log(`[VRMA] Playing: ${animationId} (${clip.clip.duration.toFixed(2)}s)`);
 
@@ -218,6 +244,7 @@ export function playAnimation(animationId: string): number {
       currentAction = null;
     }
     playing = false;
+    _notifyStateCallbacks(false);
     console.log(`[VRMA] Animation finished: ${animationId}`);
 
     // Self-remove to prevent accumulation
@@ -269,6 +296,7 @@ export function stopAnimation(): void {
     finishHandler = null;
   }
   playing = false;
+  _notifyStateCallbacks(false);
 }
 
 // ── Cleanup ──────────────────────────────────────────────────────────────────
