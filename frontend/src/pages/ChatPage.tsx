@@ -21,6 +21,7 @@ import { AvatarSubtitleBar } from "../components/AvatarSubtitleBar";
 import { VoiceDisplayPanel } from "../components/VoiceDisplayPanel";
 import { AnimationPanelContent } from "../components/AnimationPanelContent";
 import { ModelSelectorContent } from "../components/ModelSelectorContent";
+import { KnowledgePanel } from "../components/KnowledgePanel";
 import { SettingsOverlay } from "../components/SettingsOverlay";
 import { UnsavedChangesModal } from "../components/UnsavedChangesModal";
 
@@ -227,6 +228,11 @@ export function ChatPage() {
               onClick={() => togglePanel("voice-display")}
               title="Voice & Display"
             >🎙️</button>
+            <button
+              className={`settings-toggle-btn ${activePanel === "knowledge" ? "active" : ""}`}
+              onClick={() => togglePanel("knowledge")}
+              title="Knowledge & Profile"
+            >🧠</button>
             {activeCharacter && (
               <button
                 className="nav-create-btn"
@@ -340,6 +346,9 @@ export function ChatPage() {
                     onSubtitleChange={subtitleSettings.updateSettings}
                     onClose={closePanel}
                   />
+                )}
+                {activePanel === "knowledge" && (
+                  <KnowledgePanel conversationId={activeConversationId ?? null} />
                 )}
               </SettingsOverlay>
             ) : (

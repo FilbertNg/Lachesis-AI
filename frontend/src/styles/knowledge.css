@@ -1,0 +1,91 @@
+/* ── Knowledge & Profile Panel ──────────────────────────────────────────── */
+
+.knowledge-panel {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* Tabs row */
+.knowledge-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 0 0 14px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+
+.knowledge-tab {
+  padding: 6px 14px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+}
+
+.knowledge-tab:hover:not(:disabled):not(.active) {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--surface-hover);
+}
+
+.knowledge-tab.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--bg);
+}
+
+.knowledge-tab:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Scope toggle row */
+.knowledge-scope-toggle {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+/* Field group sections */
+.knowledge-field-group {
+  padding: 4px 0;
+}
+
+.knowledge-field-group .setting-row {
+  gap: 12px;
+}
+
+.knowledge-text-input {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.82rem;
+  font-family: inherit;
+  outline: none;
+  transition: border-color var(--transition-fast);
+}
+
+.knowledge-text-input::placeholder {
+  color: var(--text-muted);
+  opacity: 0.6;
+}
+
+.knowledge-text-input:focus {
+  border-color: var(--accent);
+}
+
+/* Placeholder / hint text */
+.knowledge-placeholder {
+  color: var(--text-muted);
+  font-size: 0.82rem;
+  padding: 8px 0;
+}

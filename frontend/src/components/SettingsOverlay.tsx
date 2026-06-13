@@ -12,6 +12,7 @@ export function SettingsOverlay({ activePanel, onClose, children }: SettingsOver
     animations: "🎬 Animations",
     models: "🎭 Avatar Models",
     "voice-display": "🎙️ Voice & Display",
+    knowledge: "🧠 Knowledge & Profile",
   };
 
   return (

@@ -10,6 +10,7 @@ import "./styles/settings.css";
 import "./styles/sidebar.css";
 import "./styles/character-select.css";
 import "./styles/character-form.css";
+import "./styles/knowledge.css";
 import App from "./App";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 

@@ -1,6 +1,6 @@
 import { useState, useCallback } from "react";
 
-export type SettingsPanel = "animations" | "models" | "voice-display" | null;
+export type SettingsPanel = "animations" | "models" | "voice-display" | "knowledge" | null;
 
 export interface UseSettingsPanelReturn {
   activePanel: SettingsPanel;
