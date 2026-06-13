@@ -6,6 +6,7 @@ import logging
 import sys
 import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 from dotenv import load_dotenv
@@ -14,6 +15,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.websocket import SessionState, handle_audio_chat, handle_text_chat
 from app.characters import CHARACTERS, create_character, update_character
+from app.knowledge import store as knowledge_store
+from app.knowledge.pipeline import process_document
 from app.memory import (
     init_db, shutdown_db, finalize_session,
     create_conversation, list_conversations, get_conversation,
@@ -752,6 +755,79 @@ async def put_convo_user_info(conversation_id: str, body: dict) -> dict:
         else:
             set_user_info(key, value, conversation_id=conversation_id)
     return {"status": "saved", "overrides": get_conversation_user_info(conversation_id)}
+
+
+# ── Document endpoints ───────────────────────────────────────────────────────
+
+UPLOAD_DIR = Path(__file__).parent.parent / "data" / "uploads"
+ALLOWED_DOC_TYPES = {"pdf", "docx", "txt", "md"}
+MAX_UPLOAD_BYTES = 20 * 1024 * 1024   # 20 MB
+
+
+@app.post("/documents")
+async def upload_document(file: UploadFile) -> dict:
+    """Upload a document; extraction+summarization run as a background task."""
+    import re
+    from fastapi.responses import JSONResponse
+
+    if not file.filename:
+        return JSONResponse(status_code=400, content={"detail": "Filename required"})
+    ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
+    if ext not in ALLOWED_DOC_TYPES:
+        return JSONResponse(status_code=400, content={"detail": f"Unsupported type: {ext}"})
+
+    title = Path(file.filename).stem
+    did = knowledge_store.create_document(
+        filename=file.filename, title=title, doc_type=ext, category="other",
+    )
+    UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    safe = re.sub(r"[^\w.\-]", "_", file.filename)
+    dest = UPLOAD_DIR / f"{did}_{safe}"
+    contents = await file.read()
+    if len(contents) > MAX_UPLOAD_BYTES:
+        knowledge_store.delete_document(did)
+        return JSONResponse(status_code=413, content={"detail": "File too large (max 20 MB)"})
+    dest.write_bytes(contents)
+    knowledge_store.update_document(did, file_path=str(dest))
+
+    # Fire-and-forget processing (non-blocking)
+    import asyncio
+    asyncio.create_task(process_document(did))
+
+    return {"status": "uploaded", "id": did, "filename": file.filename, "title": title}
+
+
+@app.get("/documents")
+async def list_documents_endpoint() -> dict:
+    return {"documents": [d for d in knowledge_store.list_documents()]}
+
+
+@app.get("/documents/{document_id}")
+async def get_document_endpoint(document_id: int) -> dict:
+    from fastapi.responses import JSONResponse
+    doc = knowledge_store.get_document(document_id)
+    if not doc:
+        return JSONResponse(status_code=404, content={"detail": "Not found"})
+    return doc
+
+
+@app.delete("/documents/{document_id}")
+async def delete_document_endpoint(document_id: int) -> dict:
+    knowledge_store.delete_document(document_id)
+    return {"status": "deleted", "id": document_id}
+
+
+@app.put("/conversations/{conversation_id}/documents")
+async def set_active_documents_endpoint(conversation_id: str, body: dict) -> dict:
+    """Body: {"selections": [{"document_id":1,"retrieval_mode":"summary","enabled":true}, ...]}"""
+    selections = body.get("selections", [])
+    knowledge_store.set_active_documents(conversation_id, selections)
+    return {"status": "saved", "active": knowledge_store.get_active_documents(conversation_id)}
+
+
+@app.get("/conversations/{conversation_id}/documents")
+async def get_active_documents_endpoint(conversation_id: str) -> dict:
+    return {"active": knowledge_store.get_active_documents(conversation_id)}
 
 
 @app.websocket("/ws")

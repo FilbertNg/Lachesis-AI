@@ -181,3 +181,46 @@ class TestPipeline:
         doc = get_document(did)
         assert doc["status"] == "failed"
         assert doc["error"]  # non-empty
+
+
+class FakeUploadFile:
+    def __init__(self, filename: str, data: bytes):
+        self.filename = filename
+        self._data = data
+    async def read(self):
+        return self._data
+
+
+class TestDocumentEndpoints:
+    @pytest.mark.asyncio
+    async def test_upload_creates_processing_doc(self, tmp_db, tmp_path, monkeypatch):
+        from app.main import upload_document, list_documents_endpoint
+        # Avoid real background processing in this test
+        async def noop(doc_id):
+            pass
+        monkeypatch.setattr("app.main.process_document", noop, raising=False)
+        # If process_document is imported under a different path, patch app.knowledge.pipeline too
+        import app.knowledge.pipeline as pl
+        monkeypatch.setattr(pl, "process_document", noop)
+
+        f = FakeUploadFile("notes.txt", b"hello world")
+        res = await upload_document(f)
+        assert res["status"] == "uploaded"
+        listing = await list_documents_endpoint()
+        assert any(d["filename"] == "notes.txt" for d in listing["documents"])
+
+    @pytest.mark.asyncio
+    async def test_upload_rejects_bad_type(self, tmp_db):
+        from app.main import upload_document
+        from fastapi.responses import JSONResponse
+        res = await upload_document(FakeUploadFile("x.xyz", b"data"))
+        assert isinstance(res, JSONResponse) and res.status_code == 400
+
+    @pytest.mark.asyncio
+    async def test_delete_endpoint(self, tmp_db):
+        from app.knowledge.store import create_document
+        from app.main import delete_document_endpoint, list_documents_endpoint
+        did = create_document(filename="a.txt", title="A", doc_type="txt", file_path="/tmp/a")
+        await delete_document_endpoint(did)
+        listing = await list_documents_endpoint()
+        assert listing["documents"] == []
