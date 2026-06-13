@@ -149,3 +149,35 @@ class TestKnowledgeStore:
         active = get_active_documents("convA")
         assert active[0]["document_id"] == did
         assert active[0]["retrieval_mode"] == "summary"
+
+
+class TestPipeline:
+    @pytest.mark.asyncio
+    async def test_process_document_happy_path(self, tmp_db, tmp_path, monkeypatch):
+        from app.knowledge import pipeline as pl
+        from app.knowledge.store import create_document, get_document
+
+        f = tmp_path / "n.txt"
+        f.write_text("Some content to summarize that is long enough to clear the pipeline minimum length check.", encoding="utf-8")
+        did = create_document(filename="n.txt", title="N", doc_type="txt", file_path=str(f))
+
+        async def fake_summ(content, title):
+            return "SUM", [{"heading": "H", "snippet": "s"}]
+        monkeypatch.setattr(pl, "summarize_content", fake_summ)
+
+        await pl.process_document(did)
+        doc = get_document(did)
+        assert doc["status"] == "ready"
+        assert doc["summary"] == "SUM"
+        assert doc["char_count"] > 0
+
+    @pytest.mark.asyncio
+    async def test_process_document_marks_failed(self, tmp_db, monkeypatch):
+        from app.knowledge import pipeline as pl
+        from app.knowledge.store import create_document, get_document
+
+        did = create_document(filename="x.txt", title="X", doc_type="txt", file_path="/nonexistent/x.txt")
+        await pl.process_document(did)
+        doc = get_document(did)
+        assert doc["status"] == "failed"
+        assert doc["error"]  # non-empty
