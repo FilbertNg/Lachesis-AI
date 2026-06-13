@@ -99,3 +99,31 @@ class TestUserInfoStore:
     def test_empty_when_nothing_set(self, tmp_db):
         from app.memory.user_info import get_effective_user_info
         assert get_effective_user_info("convA") == {}
+
+
+class TestUserInfoFormatter:
+    def test_empty_info_returns_empty(self):
+        from app.memory.user_info import format_user_info_block
+        assert format_user_info_block({}) == ""
+
+    def test_renders_section_and_values(self):
+        from app.memory.user_info import format_user_info_block
+        out = format_user_info_block(
+            {"nickname": "Ren", "goal": "Learn Japanese"},
+            character_name="Yuki",
+        )
+        assert "About the person you're talking to" in out
+        assert "Ren" in out
+        assert "Learn Japanese" in out
+        assert "Yuki" in out
+
+    def test_list_values_joined(self):
+        from app.memory.user_info import format_user_info_block
+        out = format_user_info_block({"interests": ["ramen", "gaming"]})
+        assert "ramen" in out and "gaming" in out
+
+    def test_skips_empty_values(self):
+        from app.memory.user_info import format_user_info_block
+        out = format_user_info_block({"nickname": "", "goal": "x"})
+        assert "Goal" in out
+        assert "Nickname" not in out

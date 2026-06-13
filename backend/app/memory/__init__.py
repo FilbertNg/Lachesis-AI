@@ -34,6 +34,7 @@ from app.memory.user_info import (
     get_global_user_info,
     get_conversation_user_info,
     get_effective_user_info,
+    format_user_info_block,
 )
 
 __all__ = [
@@ -58,4 +59,5 @@ __all__ = [
     "get_global_user_info",
     "get_conversation_user_info",
     "get_effective_user_info",
+    "format_user_info_block",
 ]

@@ -136,3 +136,46 @@ def get_effective_user_info(conversation_id: str | None, user_id: int = DEFAULT_
     if conversation_id:
         merged.update(get_conversation_user_info(conversation_id, user_id))
     return merged
+
+
+# ── Prompt formatting ───────────────────────────────────────────────────────
+
+_GROUPS: list[tuple[str, list[str]]] = [
+    ("Identity & language", [
+        "nickname", "pronouns", "age_range", "region", "timezone",
+        "native_language", "languages_learning",
+    ]),
+    ("Preferences", ["interests", "likes", "dislikes", "communication_style"]),
+    ("Goals & relationship", ["goal", "occupation", "relationship_to_character"]),
+    ("Notes", ["notes", "focus"]),
+]
+
+
+def format_user_info_block(info: dict[str, Any], character_name: str = "") -> str:
+    """Render effective User Info into a prompt block.
+
+    Returns '' if nothing meaningful is set. Goes in the STABLE prefix
+    (position 2, after the character prompt).
+    """
+    if not info:
+        return ""
+
+    lines = [f"\n## About the person you're talking to (as {character_name or 'you'})"]
+    rendered_any = False
+    for title, keys in _GROUPS:
+        present = [(k, info[k]) for k in keys if info.get(k) not in (None, "", [])]
+        if not present:
+            continue
+        rendered_any = True
+        items = []
+        for k, v in present:
+            label = k.replace("_", " ").title()
+            val = ", ".join(v) if isinstance(v, list) else str(v)
+            items.append(f"{label}: {val}")
+        lines.append(f"### {title}\n" + "; ".join(items))
+
+    if not rendered_any:
+        return ""
+    lines.append("\nUse this to personalize your responses naturally. "
+                 "Don't recite it back unless relevant.")
+    return "\n".join(lines) + "\n"
