@@ -101,3 +101,51 @@ class TestSummarize:
         huge = "x " * 20000
         await summ.summarize_content(huge, "Big")
         assert len(captured["prompt"]) < len(huge)   # was truncated before sending
+
+
+class TestKnowledgeStore:
+    def test_create_and_get_document(self, tmp_db):
+        from app.knowledge.store import create_document, get_document
+        did = create_document(filename="a.pdf", title="A", doc_type="pdf", category="teaching", file_path="/tmp/a.pdf")
+        doc = get_document(did)
+        assert doc["title"] == "A"
+        assert doc["status"] == "processing"
+
+    def test_update_document_after_processing(self, tmp_db):
+        from app.knowledge.store import create_document, update_document, get_document
+        did = create_document(filename="a.txt", title="A", doc_type="txt", file_path="/tmp/a.txt")
+        update_document(did, content="c", summary="s", section_map=[{"heading": "H"}], char_count=2, status="ready")
+        doc = get_document(did)
+        assert doc["status"] == "ready"
+        assert doc["summary"] == "s"
+        assert doc["section_map"] == [{"heading": "H"}]
+
+    def test_list_documents(self, tmp_db):
+        from app.knowledge.store import create_document, list_documents
+        create_document(filename="a.txt", title="A", doc_type="txt", file_path="/tmp/a")
+        create_document(filename="b.txt", title="B", doc_type="txt", file_path="/tmp/b")
+        assert len(list_documents()) == 2
+
+    def test_delete_document_cascades_activation(self, tmp_db):
+        from app.knowledge.store import (
+            create_document, delete_document, set_active_documents, get_active_documents,
+        )
+        did = create_document(filename="a.txt", title="A", doc_type="txt", file_path="/tmp/a")
+        set_active_documents("convA", [{"document_id": did, "retrieval_mode": "summary"}])
+        delete_document(did)
+        assert get_active_documents("convA") == []   # cascade removed the activation
+
+    def test_default_mode_by_category(self, tmp_db):
+        from app.knowledge.store import create_document, default_retrieval_mode
+        did_world = create_document(filename="w.txt", title="W", doc_type="txt", category="worldbuilding", file_path="/tmp/w")
+        did_teach = create_document(filename="t.txt", title="T", doc_type="txt", category="teaching", file_path="/tmp/t")
+        assert default_retrieval_mode(did_world) == "summary"
+        assert default_retrieval_mode(did_teach) in ("full", "rag")  # Phase 3 picks; Phase 2 uses summary
+
+    def test_set_and_get_active_documents(self, tmp_db):
+        from app.knowledge.store import create_document, set_active_documents, get_active_documents
+        did = create_document(filename="a.txt", title="A", doc_type="txt", file_path="/tmp/a")
+        set_active_documents("convA", [{"document_id": did, "retrieval_mode": "summary", "enabled": True}])
+        active = get_active_documents("convA")
+        assert active[0]["document_id"] == did
+        assert active[0]["retrieval_mode"] == "summary"
