@@ -6,6 +6,7 @@
 > Remove stale info. Condense when sections grow. Update "Last updated" date.
 > Always commit after doing your work. Use best practices for commit messages, for example: "feat(memory): add semantic memory system"
 > Call my name ("Lachesis") in the beginning of the message everytime you respond to me. Make it sound natural.
+> Never use sub-agent-driven development workflow in planning and executing, it takes too long.
 
 **Last updated**: 2026-06-13
 
@@ -19,7 +20,7 @@ Real-time AI companion web app with **multiple selectable characters**. User spe
 cd backend && uv run python -m app.main               # Backend (port from .env)
 cd frontend && npm run dev                            # Frontend
 docker compose up -d                                  # TTS server (Docker)
-cd backend && uv run pytest                           # 45 tests
+cd backend && uv run pytest                           # 95 tests
 cd frontend && npx tsc --noEmit                       # Type-check
 ```
 
@@ -55,6 +56,7 @@ User selects character from landing page (`/`). Switch via WebSocket `switch_cha
 - **Per-session state** — Each WebSocket connection has a `SessionState` with active character + conversation history (last 20 messages) + unique `session_id` for memory logging. **Lazy creation**: no DB conversation record until first chat message (`conversation_created` flag). Disconnecting without chatting leaves no empty record.
 - **Persistent memory** — 4-layer system via SQLite (`backend/data/lachesis.db`): working (recent messages), session summaries (LLM-generated on disconnect), semantic facts (rule-based extraction from user messages), episodic memories (keyword-triggered emotional moments). Injected into system prompt as memory block.
 - **Character prompt** — `build_system_prompt(character)` fills `PROMPT_TEMPLATE` from character JSON. Memory block appended separately in `handle_text_chat`.
+- **Document knowledge + prompt assembler** — `app/context/assemble.py assemble_system_prompt()` orders the system prompt for Gemini implicit prefix caching (stable prefix: character + user info + knowledge; dynamic suffix: memory + rag). `app/knowledge/` module: upload PDF/DOCX/TXT/MD → `extract` (pymupdf4llm/docx/plain) → LLM `summarize` → `store` (CRUD + per-conversation activation) → background `pipeline`; active `summary`-mode docs inject into the stable prefix via `build_summary_block`. Tables `documents`+`conversation_documents`; REST `/documents`, `/conversations/{id}/documents`. `full`/`rag` modes + embeddings are Phase 3 (not yet implemented).
 - **Conversation memory** — `session.history` stores `{role, content}` pairs for in-session context. Also logged to `conversation_log` table for persistence.
 - **Voice input** — Web Speech API with EN/JP language selector. **Appends** to chatbox (doesn't overwrite typed text).
 - **TTS per-character** — Each character JSON has `tts.model_name`, `tts.sdp_ratio`, `tts.length`, `tts.style_weight`. These are the **baselines** — emotion-based modulation adjusts them per-sentence.
@@ -80,6 +82,8 @@ backend/app/
     __init__.py         # CharacterProfile class, loader, CHARACTERS dict
     *.json              # Character profiles (yuki, hana, ren, carlotta, etc.)
   memory/               # 4-layer memory (database, store, extractor, prompt_builder)
+  context/assemble.py   # assemble_system_prompt() — cache-friendly stable/dynamic split
+  knowledge/            # Documents: extract, summarize, store, pipeline, prompt block, models
   llm/
     prompt.py           # PROMPT_TEMPLATE + build_system_prompt() with animation list
     provider.py         # LLM routing with fallback
@@ -105,6 +109,7 @@ frontend/src/
     ModelSelectorContent.tsx  # Model settings content
     KnowledgePanel.tsx  # Knowledge & Profile tabs (About You / Documents)
     UserInfoForm.tsx    # User info editor with global/conversation scope toggle
+    DocumentsTab.tsx    # Document upload, library, per-conversation activation (summary mode)
     UnsavedChangesModal.tsx  # Warning for unsaved settings changes
     TtsPacingPanel.tsx  # Voice pacing settings
   styles/
@@ -122,6 +127,7 @@ frontend/src/
     useModels.ts        # VRM model listing, switching
     useSettingsPanel.ts # Settings panel state management (mutually exclusive)
     useUserInfo.ts      # Global + per-conversation user info load/save
+    useDocuments.ts     # Document library + per-conversation activation state
     useSubtitleSettings.ts  # Subtitle preferences
   lib/
     vrm.ts              # VRM expressions, viseme lip sync, idle animation, blink, wink
@@ -173,10 +179,12 @@ frontend/public/
 - `docs/pacing_plan.md` — TTS emotion-modulated pacing design
 - `docs/vroid_plan.md` — VRM avatar migration plan
 - `docs/agent-create-character-guide.md` — Guide for AI agents creating new characters
-- `docs/superpowers/specs/2026-06-13-user-info-and-document-knowledge-design.md` — User Info + Document Knowledge design (planned, not yet implemented)
+- `docs/superpowers/specs/2026-06-13-user-info-and-document-knowledge-design.md` — User Info + Document Knowledge design (Phase 1+2 implemented; Phase 3 retrieval pending)
+- `docs/superpowers/plans/2026-06-13-phase{0,1,2,3}-*.md` — Per-phase implementation plans (execute in order)
 
 ## Change Log
 
+- **2026-06-13**: Document Knowledge Phase 2 (upload + `summary` mode) — New `app/knowledge/` module: `extract.py` (pymupdf4llm PDF / python-docx DOCX / plain TXT+MD with heading section_map, plain-text fallback on failure), `summarize.py` (one LLM call → JSON summary + sections, first-para fallback), `store.py` (document CRUD + per-conversation activation; category→default retrieval mode), `pipeline.py` (async extract→summarize→store background task, marks `failed` on error), `models.py` (`Document` dataclass + `to_api_dict`), `prompt.py` (`build_summary_block` → stable prefix). New tables `documents` + `conversation_documents` (schema refinement: `content` + `file_path` columns; `document_chunks` deferred to Phase 3). REST: `POST/GET /documents`, `GET/DELETE /documents/{id}`, `PUT/GET /conversations/{id}/documents`. `handle_text_chat` passes active `summary`-mode docs via `assemble_system_prompt(stable_extra=...)`. Frontend `DocumentsTab.tsx` + `useDocuments.ts` (inline `VITE_BACKEND_PORT` API_URL — there is NO shared `lib/api`); `KnowledgePanel` Documents tab enabled (`full`/`rag` options disabled until Phase 3). Deps added: `pymupdf4llm`, `python-docx`. 95 tests. Files: `database.py`, `knowledge/{__init__,models,extract,summarize,store,pipeline,prompt}.py`, `main.py`, `websocket.py`, `tests/test_knowledge.py`, `useDocuments.ts`, `DocumentsTab.tsx`, `KnowledgePanel.tsx`, `knowledge.css`.
 - **2026-06-13**: Knowledge & Profile settings panel (Phase 1E, Task 1.8) — Added "🧠 Knowledge & Profile" header button + settings overlay with an "About You" tab. `useUserInfo` hook loads global + per-conversation user info via `GET /user-info` and `GET /conversations/{id}/user-info` (uses `VITE_BACKEND_PORT` API_URL pattern like `useModels`). `UserInfoForm` has a Global-default vs This-conversation scope toggle; conversation scope edits the effective merged info (global ∪ overrides) and saves the full draft as per-conversation overrides. List fields (interests/likes/dislikes/languages_learning) are comma-separated in the UI. `KnowledgePanel` is tabbed (Documents tab disabled — Phase 2). Backend User Info endpoints (Phase 1D) unchanged. Files: `useUserInfo.ts`, `KnowledgePanel.tsx`, `UserInfoForm.tsx`, `knowledge.css`, `useSettingsPanel.ts`, `SettingsOverlay.tsx`, `main.tsx`, `ChatPage.tsx`.
 - **2026-06-13**: TTS crash-loop fix — `docker compose down/up` created a fresh container; pyopenjtalk's runtime download of `open_jtalk_dic_utf_8-1.11` got interrupted, leaving a partial dict (missing `char.bin`/`unk.dic`) → `Failed to initialize Mecab` on every startup → restart loop. Root cause unmasked by reproducing `update_dict()` in-process with stderr visible (worker blacks-holes its own stderr). Fix: bake the complete dict into the image at build time (`tts-server/Dockerfile`, after `initialize.py`) with a build-fail guard on `char.bin`/`unk.dic`. Also fixed compose healthcheck path `/models`→`/models/info`. Files: `tts-server/Dockerfile`, `docker-compose.yml`.
 - **2026-06-12**: Character form improvements — TTS Model Name changed from text input to `<select>` dropdown auto-detecting models from TTS server (`GET /tts/models` backend proxy). Removed Emotion→TTS Style Map editor from frontend (emotion_map stays in JSON for manual editing, backend defaults handle it). Removed unused `camera_offset` field from form and backend (dead code — VRMCanvas uses hardcoded camera). Added `docs/agent-create-character-guide.md` for AI agent character creation. Files: `main.py`, `CharacterForm.tsx`, `useCharacterCreate.ts`, `__init__.py`.
