@@ -60,7 +60,8 @@ export function ChatPage() {
     sendVRMPalette,
     emotionPalette,
     hasWink,
-    currentWink,
+    currentAction,
+    winkFireKey,
     currentJapaneseText,
   } = useWebSocket(undefined, initialCharacterId);
 
@@ -70,15 +71,33 @@ export function ChatPage() {
   // Amplitude for lip sync (used by VRM)
   const [amplitude, setAmplitude] = useState(0);
 
-  // Viseme lip sync: compute timeline when TTS audio starts playing
+  // Active sentence expression envelope (built when each TTS chunk starts playing)
+  const [activeSentence, setActiveSentence] = useState<{ emotion: string; action: string | null; startTime: number; duration: number } | null>(null);
+  // Increments each time TTS finishes → VRMCanvas resets mouth + envelopes
+  const [ttsDoneKey, setTtsDoneKey] = useState(0);
+
+  // Expression envelope + viseme lip sync: built when each TTS chunk starts playing
   const handlePlaybackStart = useCallback((duration: number) => {
+    if (duration > 0) {
+      setActiveSentence({
+        emotion: currentEmotion,
+        action: currentAction,
+        startTime: performance.now(),
+        duration,
+      });
+    }
     if (currentJapaneseText && duration > 0) {
       const timeline = buildVisemeTimeline(currentJapaneseText, duration);
       if (timeline) {
         setVisemeTimeline(timeline.keyframes);
       }
     }
-  }, [currentJapaneseText]);
+  }, [currentEmotion, currentAction, currentJapaneseText]);
+
+  // TTS audio queue drained → bump the done key so VRMCanvas resets the face
+  const handleQueueEmpty = useCallback(() => {
+    setTtsDoneKey((k) => k + 1);
+  }, []);
 
   // VRM model URL — synced from active character, can be overridden by ModelSelector
   const [modelUrl, setModelUrl] = useState<string>("");
@@ -271,17 +290,16 @@ export function ChatPage() {
         <div className="split-layout">
           {/* Left: VRM avatar */}
           <div className="avatar-panel" style={{ width: avatarWidth, position: "relative" }}>
-            <AudioPlayer audioChunk={audioChunk} audioSequence={audioSequence} onAmplitude={setAmplitude} onChunkStart={onChunkStart} onPlaybackStart={handlePlaybackStart} />
+            <AudioPlayer audioChunk={audioChunk} audioSequence={audioSequence} onAmplitude={setAmplitude} onChunkStart={onChunkStart} onPlaybackStart={handlePlaybackStart} onQueueEmpty={handleQueueEmpty} />
             <VRMCanvas
               modelUrl={modelUrl}
-              emotion={currentEmotion}
               amplitude={amplitude}
               rotationY={activeCharacter?.rotation_y}
               animation={currentAnimation || testAnimation}
               onPaletteDetected={sendVRMPalette}
-              wink={currentWink}
-              winkKey={currentPlayingSequence ?? 0}
-              japaneseText={currentJapaneseText}
+              activeSentence={activeSentence}
+              winkFireKey={winkFireKey}
+              ttsDoneKey={ttsDoneKey}
             />
             <AvatarSubtitleBar
               currentText={currentSubtitle}
