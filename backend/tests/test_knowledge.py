@@ -240,3 +240,17 @@ class TestSummaryBlock:
     def test_empty_when_nothing_ready(self, tmp_db):
         from app.knowledge.prompt import build_summary_block
         assert build_summary_block("convA") == ""
+
+
+class TestPhase3Schema:
+    def test_document_chunks_table(self, tmp_db):
+        from app.memory.database import get_db
+        cols = {r["name"] for r in get_db().query_all("PRAGMA table_info(document_chunks)")}
+        for c in ("id", "document_id", "chunk_index", "text", "embedding"):
+            assert c in cols
+
+    def test_conversation_settings_table(self, tmp_db):
+        from app.memory.database import get_db
+        cols = {r["name"] for r in get_db().query_all("PRAGMA table_info(conversation_settings)")}
+        for c in ("conversation_id", "setting_key", "setting_value"):
+            assert c in cols

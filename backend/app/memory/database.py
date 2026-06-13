@@ -137,6 +137,25 @@ CREATE TABLE IF NOT EXISTS conversation_documents (
     PRIMARY KEY (conversation_id, document_id)
 );
 
+-- Embedded chunks for rag retrieval
+CREATE TABLE IF NOT EXISTS document_chunks (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    document_id INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    chunk_index INTEGER NOT NULL,
+    text        TEXT NOT NULL,
+    embedding   TEXT,                           -- JSON array of floats
+    UNIQUE(document_id, chunk_index)
+);
+CREATE INDEX IF NOT EXISTS idx_chunks_doc ON document_chunks(document_id);
+
+-- Per-conversation settings (response style, etc.)
+CREATE TABLE IF NOT EXISTS conversation_settings (
+    conversation_id TEXT NOT NULL,
+    setting_key     TEXT NOT NULL,
+    setting_value   TEXT NOT NULL,
+    PRIMARY KEY (conversation_id, setting_key)
+);
+
 -- Indexes for common queries
 CREATE INDEX IF NOT EXISTS idx_conversations_user_date
     ON conversations(user_id, created_at DESC);
