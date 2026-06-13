@@ -254,3 +254,22 @@ class TestPhase3Schema:
         cols = {r["name"] for r in get_db().query_all("PRAGMA table_info(conversation_settings)")}
         for c in ("conversation_id", "setting_key", "setting_value"):
             assert c in cols
+
+
+class TestEmbeddings:
+    def test_embed_text_returns_float_vector(self, monkeypatch):
+        from app.knowledge import embeddings as emb
+        monkeypatch.setattr(emb, "_embed_via_gemini", lambda texts: [[0.1, 0.2, 0.3]] * len(texts))
+        vec = emb.embed_text("hello")
+        assert isinstance(vec, list) and all(isinstance(x, float) for x in vec)
+
+    def test_embed_batch_returns_one_per_input(self, monkeypatch):
+        from app.knowledge import embeddings as emb
+        monkeypatch.setattr(emb, "_embed_via_gemini", lambda texts: [[0.0] * 4 for _ in texts])
+        out = emb.embed_texts(["a", "b", "c"])
+        assert len(out) == 3
+
+    def test_cosine_similarity(self):
+        from app.knowledge.embeddings import cosine_similarity
+        assert cosine_similarity([1, 0, 0], [1, 0, 0]) > 0.999
+        assert cosine_similarity([1, 0, 0], [0, 1, 0]) < 0.01
