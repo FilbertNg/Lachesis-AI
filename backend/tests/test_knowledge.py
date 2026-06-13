@@ -120,6 +120,16 @@ class TestKnowledgeStore:
         assert doc["summary"] == "s"
         assert doc["section_map"] == [{"heading": "H"}]
 
+    def test_update_document_persists_file_path(self, tmp_db):
+        # Regression: the upload flow writes the file to disk, THEN records its
+        # path via update_document. If file_path isn't whitelisted, extraction
+        # later reads "" -> Path("") == Path(".") -> PermissionError.
+        from app.knowledge.store import create_document, update_document, get_document
+        did = create_document(filename="a.txt", title="A", doc_type="txt", file_path="/tmp/a")
+        update_document(did, file_path="/uploads/1_a.txt")
+        doc = get_document(did)
+        assert doc["file_path"] == "/uploads/1_a.txt"
+
     def test_list_documents(self, tmp_db):
         from app.knowledge.store import create_document, list_documents
         create_document(filename="a.txt", title="A", doc_type="txt", file_path="/tmp/a")

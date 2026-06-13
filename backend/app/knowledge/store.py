@@ -59,7 +59,7 @@ def list_documents(user_id: int = DEFAULT_USER_ID) -> list[dict[str, Any]]:
 
 def update_document(document_id: int, **fields: Any) -> None:
     """Update mutable columns. section_map accepts a list (JSON-encoded)."""
-    allowed = {"content", "summary", "section_map", "chunk_count", "char_count", "status", "error", "title", "category"}
+    allowed = {"content", "summary", "section_map", "chunk_count", "char_count", "status", "error", "title", "category", "file_path"}
     sets: list[str] = []
     vals: list[Any] = []
     for k, v in fields.items():
