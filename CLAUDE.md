@@ -103,6 +103,8 @@ frontend/src/
     AvatarSubtitleBar.tsx  # Subtitle display under avatar
     AnimationPanelContent.tsx  # Animation settings content
     ModelSelectorContent.tsx  # Model settings content
+    KnowledgePanel.tsx  # Knowledge & Profile tabs (About You / Documents)
+    UserInfoForm.tsx    # User info editor with global/conversation scope toggle
     UnsavedChangesModal.tsx  # Warning for unsaved settings changes
     TtsPacingPanel.tsx  # Voice pacing settings
   styles/
@@ -114,10 +116,12 @@ frontend/src/
     settings.css        # Settings panel styles
     select.css          # Character select page styles
     modal.css           # Modal dialog styles
+    knowledge.css       # Knowledge & Profile panel styles
   hooks/
     useWebSocket.ts     # WS with character switching + memory + animation
     useModels.ts        # VRM model listing, switching
     useSettingsPanel.ts # Settings panel state management (mutually exclusive)
+    useUserInfo.ts      # Global + per-conversation user info load/save
     useSubtitleSettings.ts  # Subtitle preferences
   lib/
     vrm.ts              # VRM expressions, viseme lip sync, idle animation, blink, wink
@@ -173,6 +177,7 @@ frontend/public/
 
 ## Change Log
 
+- **2026-06-13**: Knowledge & Profile settings panel (Phase 1E, Task 1.8) — Added "🧠 Knowledge & Profile" header button + settings overlay with an "About You" tab. `useUserInfo` hook loads global + per-conversation user info via `GET /user-info` and `GET /conversations/{id}/user-info` (uses `VITE_BACKEND_PORT` API_URL pattern like `useModels`). `UserInfoForm` has a Global-default vs This-conversation scope toggle; conversation scope edits the effective merged info (global ∪ overrides) and saves the full draft as per-conversation overrides. List fields (interests/likes/dislikes/languages_learning) are comma-separated in the UI. `KnowledgePanel` is tabbed (Documents tab disabled — Phase 2). Backend User Info endpoints (Phase 1D) unchanged. Files: `useUserInfo.ts`, `KnowledgePanel.tsx`, `UserInfoForm.tsx`, `knowledge.css`, `useSettingsPanel.ts`, `SettingsOverlay.tsx`, `main.tsx`, `ChatPage.tsx`.
 - **2026-06-13**: TTS crash-loop fix — `docker compose down/up` created a fresh container; pyopenjtalk's runtime download of `open_jtalk_dic_utf_8-1.11` got interrupted, leaving a partial dict (missing `char.bin`/`unk.dic`) → `Failed to initialize Mecab` on every startup → restart loop. Root cause unmasked by reproducing `update_dict()` in-process with stderr visible (worker blacks-holes its own stderr). Fix: bake the complete dict into the image at build time (`tts-server/Dockerfile`, after `initialize.py`) with a build-fail guard on `char.bin`/`unk.dic`. Also fixed compose healthcheck path `/models`→`/models/info`. Files: `tts-server/Dockerfile`, `docker-compose.yml`.
 - **2026-06-12**: Character form improvements — TTS Model Name changed from text input to `<select>` dropdown auto-detecting models from TTS server (`GET /tts/models` backend proxy). Removed Emotion→TTS Style Map editor from frontend (emotion_map stays in JSON for manual editing, backend defaults handle it). Removed unused `camera_offset` field from form and backend (dead code — VRMCanvas uses hardcoded camera). Added `docs/agent-create-character-guide.md` for AI agent character creation. Files: `main.py`, `CharacterForm.tsx`, `useCharacterCreate.ts`, `__init__.py`.
 - **2026-06-12**: UI/UX redesign — Midnight blush color palette. Character Select landing page at `/`. Settings overlay (animations, models, voice & display swap into chat panel). Avatar subtitle bar with language/font settings. Per-sentence fade-in chat animation with typing indicator. Chat input redesigned (mic + EN/JP toggle inline). CSS modularized into 8 files. Fixed first message disappearing bug. Fixed phantom chat bubble bug. Custom pacing toggle. Removed ID from voice languages.
