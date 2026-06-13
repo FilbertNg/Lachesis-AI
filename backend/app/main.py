@@ -701,6 +701,59 @@ async def api_delete_conversation(conversation_id: str) -> dict:
     return {"status": "deleted", "id": conversation_id}
 
 
+# ── User Info endpoints ──────────────────────────────────────────────────────
+
+
+@app.get("/user-info")
+async def get_user_info() -> dict:
+    """Return the global default User Info."""
+    from app.memory.user_info import get_global_user_info
+    return {"fields": get_global_user_info()}
+
+
+@app.put("/user-info")
+async def put_user_info(body: dict) -> dict:
+    """Set global default User Info fields. Body: {"fields": {key: value}}."""
+    from fastapi.responses import JSONResponse
+    from app.memory.user_info import USER_INFO_FIELDS, set_user_info, get_global_user_info
+
+    fields = body.get("fields", {})
+    for key, value in fields.items():
+        if key not in USER_INFO_FIELDS:
+            return JSONResponse(status_code=422, content={"detail": f"Unknown field: {key}"})
+        set_user_info(key, value)
+    return {"status": "saved", "fields": get_global_user_info()}
+
+
+@app.get("/conversations/{conversation_id}/user-info")
+async def get_convo_user_info(conversation_id: str) -> dict:
+    """Return effective (merged) + raw per-conversation overrides."""
+    from app.memory.user_info import get_effective_user_info, get_conversation_user_info
+    return {
+        "effective": get_effective_user_info(conversation_id),
+        "overrides": get_conversation_user_info(conversation_id),
+    }
+
+
+@app.put("/conversations/{conversation_id}/user-info")
+async def put_convo_user_info(conversation_id: str, body: dict) -> dict:
+    """Set per-conversation User Info overrides. null value clears the override."""
+    from fastapi.responses import JSONResponse
+    from app.memory.user_info import (
+        USER_INFO_FIELDS, set_user_info, clear_user_info_field, get_conversation_user_info,
+    )
+
+    fields = body.get("fields", {})
+    for key, value in fields.items():
+        if key not in USER_INFO_FIELDS:
+            return JSONResponse(status_code=422, content={"detail": f"Unknown field: {key}"})
+        if value is None:
+            clear_user_info_field(key, conversation_id=conversation_id)
+        else:
+            set_user_info(key, value, conversation_id=conversation_id)
+    return {"status": "saved", "overrides": get_conversation_user_info(conversation_id)}
+
+
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket) -> None:
     """WebSocket endpoint for real-time text/audio chat with TTS and character switching."""

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from app.memory.database import get_db
 
 
@@ -127,3 +129,45 @@ class TestUserInfoFormatter:
         out = format_user_info_block({"nickname": "", "goal": "x"})
         assert "Goal" in out
         assert "Nickname" not in out
+
+
+class TestUserInfoEndpoints:
+    @pytest.mark.asyncio
+    async def test_get_global_empty(self, tmp_db):
+        from app.main import get_user_info
+        res = await get_user_info()
+        assert res == {"fields": {}}
+
+    @pytest.mark.asyncio
+    async def test_put_then_get_global(self, tmp_db):
+        from app.main import get_user_info, put_user_info
+        await put_user_info({"fields": {"nickname": "Ren", "interests": ["ramen"]}})
+        res = await get_user_info()
+        assert res["fields"]["nickname"] == "Ren"
+        assert res["fields"]["interests"] == ["ramen"]
+
+    @pytest.mark.asyncio
+    async def test_put_rejects_unknown_field(self, tmp_db):
+        from fastapi.responses import JSONResponse
+        from app.main import put_user_info
+        res = await put_user_info({"fields": {"bogus": "x"}})
+        assert isinstance(res, JSONResponse) and res.status_code == 422
+
+    @pytest.mark.asyncio
+    async def test_conversation_override_endpoint(self, tmp_db):
+        from app.main import put_user_info, put_convo_user_info, get_convo_user_info
+        await put_user_info({"fields": {"nickname": "Ren"}})                 # global
+        await put_convo_user_info("convA", {"fields": {"nickname": "Ren-kun"}})
+        res = await get_convo_user_info("convA")
+        assert res["effective"]["nickname"] == "Ren-kun"      # override wins
+        assert res["overrides"]["nickname"] == "Ren-kun"
+
+    @pytest.mark.asyncio
+    async def test_clear_override_via_null(self, tmp_db):
+        from app.main import put_user_info, put_convo_user_info, get_convo_user_info
+        await put_user_info({"fields": {"nickname": "Ren"}})
+        await put_convo_user_info("convA", {"fields": {"nickname": "Ren-kun"}})
+        await put_convo_user_info("convA", {"fields": {"nickname": None}})   # null clears
+        res = await get_convo_user_info("convA")
+        assert res["effective"]["nickname"] == "Ren"          # back to global
+        assert "nickname" not in res["overrides"]
