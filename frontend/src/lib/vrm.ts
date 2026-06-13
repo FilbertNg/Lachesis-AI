@@ -8,6 +8,37 @@
 import type { VRM } from "@pixiv/three-vrm";
 import { onAnimationStateChange } from "./vrmAnimation";
 
+// ── Envelope math (pure) ─────────────────────────────────────────────────────
+
+/** Smooth ease-in/out curve: 0 at t=0, 1 at t=1, S-shaped between. */
+export function smoothstep(t: number): number {
+  const x = Math.max(0, Math.min(1, t));
+  return x * x * (3 - 2 * x);
+}
+
+/**
+ * Per-sentence expression envelope value in [0,1], given elapsed seconds and the
+ * sentence's TTS duration.
+ *
+ * - duration >= 2s: 1s fade-in (smoothstep) → hold 1 → 1s fade-out.
+ * - duration  < 2s: triangle — ramp up over D/2 to 1, ramp down over D/2 to 0.
+ * - before start or after end → 0.
+ *
+ * Pure + deterministic; safe to call every animation frame.
+ */
+export function envelopeValue(elapsedSec: number, durationSec: number): number {
+  if (durationSec <= 0 || elapsedSec < 0) return 0;
+  if (elapsedSec >= durationSec) return 0;
+  if (durationSec < 2) {
+    const half = durationSec / 2;
+    if (elapsedSec <= half) return smoothstep(elapsedSec / half);
+    return smoothstep((durationSec - elapsedSec) / half);
+  }
+  if (elapsedSec < 1) return smoothstep(elapsedSec);
+  if (elapsedSec > durationSec - 1) return smoothstep(durationSec - elapsedSec);
+  return 1;
+}
+
 // ── Types ─────────────────────────────────────────────────────────────────────
 
 /** A set of VRM expression weights to apply simultaneously. */
