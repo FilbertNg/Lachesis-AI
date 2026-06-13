@@ -44,3 +44,58 @@ class TestUserInfoCodecs:
         from app.memory.user_info import USER_INFO_FIELDS
         for k in ("nickname", "languages_learning", "goal", "notes", "focus"):
             assert k in USER_INFO_FIELDS
+
+
+class TestUserInfoStore:
+    def test_set_and_get_global(self, tmp_db):
+        from app.memory.user_info import set_user_info, get_global_user_info
+        set_user_info("nickname", "Ren")
+        info = get_global_user_info()
+        assert info["nickname"] == "Ren"
+
+    def test_global_dedupes_on_overwrite(self, tmp_db):
+        from app.memory.database import get_db
+        from app.memory.user_info import set_user_info, get_global_user_info
+        set_user_info("nickname", "Ren")
+        set_user_info("nickname", "Renji")
+        assert get_global_user_info()["nickname"] == "Renji"
+        rows = get_db().query_all("SELECT * FROM user_info WHERE conversation_id=''")
+        assert len(rows) == 1   # overwrite, not duplicate
+
+    def test_list_field_roundtrip(self, tmp_db):
+        from app.memory.user_info import set_user_info, get_global_user_info
+        set_user_info("interests", ["ramen", "gaming"])
+        assert get_global_user_info()["interests"] == ["ramen", "gaming"]
+
+    def test_per_conversation_override(self, tmp_db):
+        from app.memory.user_info import (
+            set_user_info, get_effective_user_info, get_conversation_user_info,
+        )
+        set_user_info("nickname", "Ren")                          # global
+        set_user_info("nickname", "Ren-kun", conversation_id="convA")
+        assert get_conversation_user_info("convA")["nickname"] == "Ren-kun"
+        # effective = override wins
+        assert get_effective_user_info("convA")["nickname"] == "Ren-kun"
+        # other conversation sees the global
+        assert get_effective_user_info("convB")["nickname"] == "Ren"
+
+    def test_effective_merges_partial_override(self, tmp_db):
+        from app.memory.user_info import set_user_info, get_effective_user_info
+        set_user_info("nickname", "Ren")                          # global
+        set_user_info("goal", "Learn Japanese", conversation_id="convA")  # override only goal
+        eff = get_effective_user_info("convA")
+        assert eff["nickname"] == "Ren"          # from global
+        assert eff["goal"] == "Learn Japanese"   # from override
+
+    def test_clear_override_falls_back_to_global(self, tmp_db):
+        from app.memory.user_info import (
+            set_user_info, clear_user_info_field, get_effective_user_info,
+        )
+        set_user_info("nickname", "Ren")
+        set_user_info("nickname", "Ren-kun", conversation_id="convA")
+        clear_user_info_field("nickname", conversation_id="convA")
+        assert get_effective_user_info("convA")["nickname"] == "Ren"
+
+    def test_empty_when_nothing_set(self, tmp_db):
+        from app.memory.user_info import get_effective_user_info
+        assert get_effective_user_info("convA") == {}

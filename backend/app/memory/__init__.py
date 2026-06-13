@@ -27,6 +27,14 @@ from app.memory.store import (
     update_conversation_count,
 )
 from app.memory.extractor import extract_facts, detect_episode, finalize_session
+from app.memory.user_info import (
+    USER_INFO_FIELDS,
+    set_user_info,
+    clear_user_info_field,
+    get_global_user_info,
+    get_conversation_user_info,
+    get_effective_user_info,
+)
 
 __all__ = [
     "init_db",
@@ -44,4 +52,10 @@ __all__ = [
     "extract_facts",
     "detect_episode",
     "finalize_session",
+    "USER_INFO_FIELDS",
+    "set_user_info",
+    "clear_user_info_field",
+    "get_global_user_info",
+    "get_conversation_user_info",
+    "get_effective_user_info",
 ]
