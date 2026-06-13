@@ -35,6 +35,7 @@ from app.memory.user_info import (
     get_conversation_user_info,
     get_effective_user_info,
     format_user_info_block,
+    purge_removed_user_info_fields,
 )
 
 __all__ = [
@@ -60,4 +61,5 @@ __all__ = [
     "get_conversation_user_info",
     "get_effective_user_info",
     "format_user_info_block",
+    "purge_removed_user_info_fields",
 ]

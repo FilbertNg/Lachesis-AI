@@ -44,8 +44,20 @@ class TestUserInfoCodecs:
 
     def test_known_field_keys_present(self):
         from app.memory.user_info import USER_INFO_FIELDS
-        for k in ("nickname", "languages_learning", "goal", "notes", "focus"):
+        for k in ("nickname", "background", "interests", "goal", "notes", "focus"):
             assert k in USER_INFO_FIELDS
+
+    def test_removed_fields_are_gone(self):
+        from app.memory.user_info import USER_INFO_FIELDS
+        for k in (
+            "age_range", "region", "timezone", "native_language",
+            "languages_learning", "communication_style", "occupation",
+        ):
+            assert k not in USER_INFO_FIELDS
+
+    def test_background_is_str_field(self):
+        from app.memory.user_info import USER_INFO_FIELDS
+        assert USER_INFO_FIELDS["background"] == "str"
 
 
 class TestUserInfoStore:
@@ -101,6 +113,35 @@ class TestUserInfoStore:
     def test_empty_when_nothing_set(self, tmp_db):
         from app.memory.user_info import get_effective_user_info
         assert get_effective_user_info("convA") == {}
+
+
+class TestUserInfoPurge:
+    def test_purge_deletes_only_removed_keys(self, tmp_db):
+        from app.memory.database import get_db
+        from app.memory.user_info import (
+            set_user_info, get_global_user_info, purge_removed_user_info_fields,
+        )
+        set_user_info("nickname", "Ren")
+        set_user_info("background", "Tokyo dev")
+        # Simulate a stale row for a removed field (set_user_info would reject it)
+        db = get_db()
+        db.execute(
+            "INSERT INTO user_info (user_id, conversation_id, field_key, field_value)"
+            " VALUES (1, '', 'occupation', 'chef')"
+        )
+        db.commit()
+        deleted = purge_removed_user_info_fields()
+        assert deleted == 1
+        info = get_global_user_info()
+        assert info.get("nickname") == "Ren"          # kept
+        assert info.get("background") == "Tokyo dev"   # kept
+        # raw table no longer has the removed key
+        rows = db.query_all("SELECT field_key FROM user_info WHERE field_key='occupation'")
+        assert rows == []
+
+    def test_purge_noop_when_clean(self, tmp_db):
+        from app.memory.user_info import purge_removed_user_info_fields
+        assert purge_removed_user_info_fields() == 0
 
 
 class TestUserInfoFormatter:

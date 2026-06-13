@@ -60,27 +60,99 @@
   gap: 12px;
 }
 
-.knowledge-text-input {
-  flex: 1;
-  min-width: 0;
-  padding: 6px 10px;
-  border-radius: 8px;
+/* ── About You: section cards + field grid ──────────────────────────────── */
+
+.knowledge-card {
   border: 1px solid var(--border);
+  border-radius: 12px;
   background: var(--surface);
+  padding: 14px 16px 16px;
+  margin-bottom: 14px;
+}
+
+.knowledge-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.knowledge-card-icon {
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.knowledge-card-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
   color: var(--text);
-  font-size: 0.82rem;
-  font-family: inherit;
-  outline: none;
-  transition: border-color var(--transition-fast);
+  letter-spacing: 0.01em;
 }
 
-.knowledge-text-input::placeholder {
+.knowledge-field-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 14px;
+}
+
+.knowledge-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.knowledge-field--full {
+  grid-column: 1 / -1;
+}
+
+.knowledge-field-label {
+  font-size: 0.78rem;
+  font-weight: 600;
   color: var(--text-muted);
-  opacity: 0.6;
+  letter-spacing: 0.02em;
 }
 
-.knowledge-text-input:focus {
-  border-color: var(--accent);
+.knowledge-field-input {
+  font-size: 0.86rem !important;
+  padding: 8px 12px !important;
+}
+
+.knowledge-field-textarea {
+  font-size: 0.86rem !important;
+  padding: 10px 12px !important;
+  min-height: 64px !important;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+.knowledge-field-hint {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  opacity: 0.75;
+  line-height: 1.35;
+}
+
+/* Tighten ListEditor spacing inside cards */
+.knowledge-card .list-editor {
+  gap: 8px;
+}
+
+.knowledge-card .list-input {
+  padding: 7px 12px !important;
+  font-size: 0.84rem !important;
+}
+
+.knowledge-card .list-add-btn {
+  padding: 7px 14px !important;
+  font-size: 0.8rem !important;
+}
+
+@media (max-width: 520px) {
+  .knowledge-field-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* Placeholder / hint text */

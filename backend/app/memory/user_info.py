@@ -20,30 +20,47 @@ from app.memory.store import DEFAULT_USER_ID
 logger = logging.getLogger(__name__)
 
 # field_key -> "str" | "list"
+# "str" covers both single-line text and free-form textarea (both stored as plain
+# strings; the control type is a frontend concern).
 USER_INFO_FIELDS: dict[str, str] = {
-    # Identity & language
+    # Identity (who the user is)
     "nickname": "str",
     "pronouns": "str",
-    "age_range": "str",
-    "region": "str",
-    "timezone": "str",
-    "native_language": "str",
-    "languages_learning": "list",   # e.g. ["ja:N3", "en:fluent"]
-    # Preferences & personality
+    "background": "str",          # free-form textarea; absorbs age/occupation/origin
+    # Preferences (bubble list)
     "interests": "list",
     "likes": "list",
     "dislikes": "list",
-    "communication_style": "str",
-    # Goals & relationship
+    # Goals & relationship (free-form textarea)
     "goal": "str",
-    "occupation": "str",
     "relationship_to_character": "str",
-    # Free notes (global) + per-conversation focus
+    # Notes (free-form textarea)
     "notes": "str",
     "focus": "str",
 }
 
+# Fields removed in the 2026-06-14 redesign. Rows for these keys are inert (reads
+# only iterate USER_INFO_FIELDS), but we purge them once at startup for cleanliness.
+REMOVED_USER_INFO_FIELDS: tuple[str, ...] = (
+    "age_range", "region", "timezone", "native_language",
+    "languages_learning", "communication_style", "occupation",
+)
+
 _GLOBAL_SENTINEL = ""   # conversation_id value meaning "global default"
+
+
+def purge_removed_user_info_fields(user_id: int = DEFAULT_USER_ID) -> int:
+    """Delete rows for fields no longer in USER_INFO_FIELDS. Returns count deleted."""
+    if not REMOVED_USER_INFO_FIELDS:
+        return 0
+    placeholders = ",".join("?" for _ in REMOVED_USER_INFO_FIELDS)
+    db = get_db()
+    cur = db.execute(
+        f"DELETE FROM user_info WHERE user_id=? AND field_key IN ({placeholders})",
+        (user_id, *REMOVED_USER_INFO_FIELDS),
+    )
+    db.commit()
+    return cur.rowcount or 0
 
 
 def _is_list_field(field_key: str) -> bool:
@@ -141,12 +158,9 @@ def get_effective_user_info(conversation_id: str | None, user_id: int = DEFAULT_
 # ── Prompt formatting ───────────────────────────────────────────────────────
 
 _GROUPS: list[tuple[str, list[str]]] = [
-    ("Identity & language", [
-        "nickname", "pronouns", "age_range", "region", "timezone",
-        "native_language", "languages_learning",
-    ]),
-    ("Preferences", ["interests", "likes", "dislikes", "communication_style"]),
-    ("Goals & relationship", ["goal", "occupation", "relationship_to_character"]),
+    ("Identity", ["nickname", "pronouns", "background"]),
+    ("Preferences", ["interests", "likes", "dislikes"]),
+    ("Goals & relationship", ["goal", "relationship_to_character"]),
     ("Notes", ["notes", "focus"]),
 ]
 

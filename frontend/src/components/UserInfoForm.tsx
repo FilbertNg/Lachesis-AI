@@ -1,48 +1,112 @@
 import { useState, useEffect } from "react";
 import type { UserInfoFields } from "../hooks/useUserInfo";
+import { ListEditor } from "./CharacterForm/ListEditor";
 
-/** Field definitions grouped to mirror the backend grouping. */
-const FIELD_GROUPS: Array<{
-  heading: string;
-  fields: Array<{ key: string; label: string; type: "text" | "list" }>;
-}> = [
+type ControlType = "text" | "textarea" | "list";
+
+interface FieldDef {
+  key: string;
+  label: string;
+  type: ControlType;
+  placeholder?: string;
+  hint?: string;
+}
+
+/** Field definitions grouped to mirror the backend grouping (_GROUPS in user_info.py). */
+const FIELD_GROUPS: Array<{ icon: string; heading: string; fields: FieldDef[] }> = [
   {
-    heading: "Identity & Language",
+    icon: "🪪",
+    heading: "Identity",
     fields: [
-      { key: "nickname", label: "Nickname", type: "text" },
-      { key: "pronouns", label: "Pronouns", type: "text" },
-      { key: "age_range", label: "Age Range", type: "text" },
-      { key: "region", label: "Region", type: "text" },
-      { key: "timezone", label: "Timezone", type: "text" },
-      { key: "native_language", label: "Native Language", type: "text" },
-      { key: "languages_learning", label: "Languages Learning", type: "list" },
+      {
+        key: "nickname",
+        label: "Nickname",
+        type: "text",
+        placeholder: "What should the character call you?",
+      },
+      {
+        key: "pronouns",
+        label: "Pronouns",
+        type: "text",
+        placeholder: "e.g. she/her, they/them",
+      },
+      {
+        key: "background",
+        label: "Background",
+        type: "textarea",
+        placeholder: "Who you are, in your own words…",
+        hint: "Your age, occupation, where you're from — anything that defines you.",
+      },
     ],
   },
   {
+    icon: "💜",
     heading: "Preferences",
     fields: [
-      { key: "interests", label: "Interests", type: "list" },
-      { key: "likes", label: "Likes", type: "list" },
-      { key: "dislikes", label: "Dislikes", type: "list" },
-      { key: "communication_style", label: "Communication Style", type: "text" },
+      {
+        key: "interests",
+        label: "Interests",
+        type: "list",
+        placeholder: "e.g. anime, cooking, chess — press Enter to add",
+      },
+      {
+        key: "likes",
+        label: "Likes",
+        type: "list",
+        placeholder: "things you enjoy — press Enter to add",
+      },
+      {
+        key: "dislikes",
+        label: "Dislikes",
+        type: "list",
+        placeholder: "things you'd rather avoid — press Enter to add",
+      },
     ],
   },
   {
+    icon: "🎯",
     heading: "Goals & Relationship",
     fields: [
-      { key: "goal", label: "Goal", type: "text" },
-      { key: "occupation", label: "Occupation", type: "text" },
-      { key: "relationship_to_character", label: "Relationship to Character", type: "text" },
+      {
+        key: "goal",
+        label: "Goal",
+        type: "textarea",
+        placeholder: "What do you want from these conversations?",
+        hint: "e.g. practice Japanese, unwind after work, work through something.",
+      },
+      {
+        key: "relationship_to_character",
+        label: "Relationship to Character",
+        type: "textarea",
+        placeholder: "How do you relate to this character?",
+        hint: "Friend, student, partner, rival — whatever fits.",
+      },
     ],
   },
   {
+    icon: "📝",
     heading: "Notes",
     fields: [
-      { key: "notes", label: "Notes", type: "text" },
-      { key: "focus", label: "Focus", type: "text" },
+      {
+        key: "notes",
+        label: "Notes",
+        type: "textarea",
+        placeholder: "Anything else worth remembering about you.",
+      },
+      {
+        key: "focus",
+        label: "Focus",
+        type: "textarea",
+        placeholder: "What should the character pay extra attention to here?",
+      },
     ],
   },
 ];
+
+/** Whether a field renders at half width (text) or full width (textarea/list). */
+function isHalfWidth(type: ControlType): boolean {
+  return type === "text";
+}
 
 type Scope = "global" | "conversation";
 
@@ -57,20 +121,21 @@ interface UserInfoFormProps {
   };
 }
 
-/** Convert stored fields into a flat editable draft (list → comma string). */
-function fieldsToDraft(fields: UserInfoFields): Record<string, string> {
-  const draft: Record<string, string> = {};
+/** Editable draft. List fields hold arrays; text/textarea hold strings. */
+type FieldDraft = string | string[];
+
+/** Convert stored fields into an editable draft (lists stay arrays). */
+function fieldsToDraft(fields: UserInfoFields): Record<string, FieldDraft> {
+  const draft: Record<string, FieldDraft> = {};
   for (const group of FIELD_GROUPS) {
     for (const f of group.fields) {
       const raw = fields[f.key];
       if (f.type === "list") {
-        if (Array.isArray(raw)) {
-          draft[f.key] = raw.join(", ");
-        } else if (typeof raw === "string" && raw.length > 0) {
-          draft[f.key] = raw;
-        } else {
-          draft[f.key] = "";
-        }
+        draft[f.key] = Array.isArray(raw)
+          ? raw
+          : typeof raw === "string" && raw.length > 0
+            ? [raw]
+            : [];
       } else {
         draft[f.key] = typeof raw === "string" ? raw : "";
       }
@@ -79,23 +144,17 @@ function fieldsToDraft(fields: UserInfoFields): Record<string, string> {
   return draft;
 }
 
-/** Convert the editable draft back into UserInfoFields (split lists, trim). */
-function draftToFields(draft: Record<string, string>): UserInfoFields {
+/** Convert the editable draft back into UserInfoFields (trim list items). */
+function draftToFields(draft: Record<string, FieldDraft>): UserInfoFields {
   const fields: UserInfoFields = {};
   for (const group of FIELD_GROUPS) {
     for (const f of group.fields) {
-      const value = draft[f.key] ?? "";
+      const value = draft[f.key];
       if (f.type === "list") {
-        if (value.trim() === "") {
-          fields[f.key] = [];
-        } else {
-          fields[f.key] = value
-            .split(",")
-            .map((s) => s.trim())
-            .filter((s) => s.length > 0);
-        }
+        const arr = Array.isArray(value) ? value : [];
+        fields[f.key] = arr.map((s) => s.trim()).filter((s) => s.length > 0);
       } else {
-        fields[f.key] = value;
+        fields[f.key] = typeof value === "string" ? value : "";
       }
     }
   }
@@ -104,7 +163,7 @@ function draftToFields(draft: Record<string, string>): UserInfoFields {
 
 export function UserInfoForm({ conversationId, userInfo }: UserInfoFormProps) {
   const [scope, setScope] = useState<Scope>("global");
-  const [draft, setDraft] = useState<Record<string, string>>({});
+  const [draft, setDraft] = useState<Record<string, FieldDraft>>({});
   const [savedFlash, setSavedFlash] = useState(false);
 
   // Source data for the active scope.
@@ -126,8 +185,12 @@ export function UserInfoForm({ conversationId, userInfo }: UserInfoFormProps) {
 
   const canSave = scope === "global" || conversationId !== null;
 
-  const handleFieldChange = (key: string, value: string) => {
+  const handleTextChange = (key: string, value: string) => {
     setDraft((prev) => ({ ...prev, [key]: value }));
+  };
+
+  const handleListChange = (key: string, items: string[]) => {
+    setDraft((prev) => ({ ...prev, [key]: items }));
   };
 
   const handleSave = async () => {
@@ -144,9 +207,7 @@ export function UserInfoForm({ conversationId, userInfo }: UserInfoFormProps) {
   if (userInfo.loading) {
     return (
       <div className="settings-panel-content">
-        <p style={{ color: "var(--text-muted)", fontSize: "0.85rem", padding: "8px 0" }}>
-          Loading user info…
-        </p>
+        <p className="knowledge-placeholder">Loading user info…</p>
       </div>
     );
   }
@@ -180,23 +241,54 @@ export function UserInfoForm({ conversationId, userInfo }: UserInfoFormProps) {
       )}
 
       {FIELD_GROUPS.map((group) => (
-        <section key={group.heading} className="settings-section knowledge-field-group">
-          <h4 className="settings-section-title">{group.heading}</h4>
-          {group.fields.map((f) => (
-            <div key={f.key} className="setting-row" style={{ alignItems: "center" }}>
-              <label htmlFor={`uf-${f.key}`} style={{ flexShrink: 0, minWidth: "130px" }}>
-                {f.label}
-              </label>
-              <input
-                id={`uf-${f.key}`}
-                type="text"
-                className="knowledge-text-input"
-                value={draft[f.key] ?? ""}
-                placeholder={f.type === "list" ? "comma, separated" : ""}
-                onChange={(e) => handleFieldChange(f.key, e.target.value)}
-              />
-            </div>
-          ))}
+        <section key={group.heading} className="knowledge-card">
+          <div className="knowledge-card-head">
+            <span className="knowledge-card-icon">{group.icon}</span>
+            <h4 className="knowledge-card-title">{group.heading}</h4>
+          </div>
+          <div className="knowledge-field-grid">
+            {group.fields.map((f) => {
+              const half = isHalfWidth(f.type);
+              return (
+                <div
+                  key={f.key}
+                  className={`knowledge-field ${half ? "" : "knowledge-field--full"}`}
+                >
+                  <label className="knowledge-field-label" htmlFor={`uf-${f.key}`}>
+                    {f.label}
+                  </label>
+                  {f.type === "text" && (
+                    <input
+                      id={`uf-${f.key}`}
+                      type="text"
+                      className="form-input knowledge-field-input"
+                      value={(draft[f.key] as string) ?? ""}
+                      placeholder={f.placeholder}
+                      onChange={(e) => handleTextChange(f.key, e.target.value)}
+                    />
+                  )}
+                  {f.type === "textarea" && (
+                    <textarea
+                      id={`uf-${f.key}`}
+                      className="form-textarea knowledge-field-textarea"
+                      value={(draft[f.key] as string) ?? ""}
+                      placeholder={f.placeholder}
+                      rows={3}
+                      onChange={(e) => handleTextChange(f.key, e.target.value)}
+                    />
+                  )}
+                  {f.type === "list" && (
+                    <ListEditor
+                      items={(draft[f.key] as string[]) ?? []}
+                      onChange={(items) => handleListChange(f.key, items)}
+                      placeholder={f.placeholder}
+                    />
+                  )}
+                  {f.hint && <span className="knowledge-field-hint">{f.hint}</span>}
+                </div>
+              );
+            })}
+          </div>
         </section>
       ))}
 

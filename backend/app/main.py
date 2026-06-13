@@ -21,6 +21,7 @@ from app.memory import (
     init_db, shutdown_db, finalize_session,
     create_conversation, list_conversations, get_conversation,
     get_conversation_messages, delete_conversation, update_conversation_count,
+    purge_removed_user_info_fields,
 )
 
 if TYPE_CHECKING:
@@ -79,6 +80,7 @@ async def lifespan(app: FastAPI):
     """Application lifespan — startup and shutdown hooks."""
     # Initialize memory database
     init_db()
+    purge_removed_user_info_fields()
 
     # Preload TTS engine and warm up style cache (eliminates 658ms first-call overhead)
     tts = get_tts_engine()
