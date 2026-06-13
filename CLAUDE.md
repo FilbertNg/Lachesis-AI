@@ -6,7 +6,7 @@
 > Remove stale info. Condense when sections grow. Update "Last updated" date.
 > Always commit after doing your work. Use best practices for commit messages, for example: "feat(memory): add semantic memory system"
 > Call my name ("Lachesis") in the beginning of the message everytime you respond to me. Make it sound natural.
-> Never use sub-agent-driven development workflow in planning and executing, it takes too long.
+> Never use sequential sub-agent driven, it takes too long, parallel using workflows is acceptable.
 
 **Last updated**: 2026-06-13
 
@@ -20,7 +20,7 @@ Real-time AI companion web app with **multiple selectable characters**. User spe
 cd backend && uv run python -m app.main               # Backend (port from .env)
 cd frontend && npm run dev                            # Frontend
 docker compose up -d                                  # TTS server (Docker)
-cd backend && uv run pytest                           # 95 tests
+cd backend && uv run pytest                           # 120 tests
 cd frontend && npx tsc --noEmit                       # Type-check
 ```
 
@@ -53,10 +53,10 @@ User selects character from landing page (`/`). Switch via WebSocket `switch_cha
 
 ## Architecture
 
-- **Per-session state** — Each WebSocket connection has a `SessionState` with active character + conversation history (last 20 messages) + unique `session_id` for memory logging. **Lazy creation**: no DB conversation record until first chat message (`conversation_created` flag). Disconnecting without chatting leaves no empty record.
+- **Per-session state** — Each WebSocket connection has a `SessionState` with active character + conversation history (last 20 messages) + unique `session_id` for memory logging. **Lazy creation**: no DB conversation record until first chat message (`conversation_created` flag). Disconnecting without chatting leaves no empty record. `prefix_dirty` (MD5 signature of voice + user_info + knowledge) flags cache-cold turns → a template filler is emitted before the LLM stream (`app/conversation/fillers.py`).
 - **Persistent memory** — 4-layer system via SQLite (`backend/data/lachesis.db`): working (recent messages), session summaries (LLM-generated on disconnect), semantic facts (rule-based extraction from user messages), episodic memories (keyword-triggered emotional moments). Injected into system prompt as memory block.
 - **Character prompt** — `build_system_prompt(character)` fills `PROMPT_TEMPLATE` from character JSON. Memory block appended separately in `handle_text_chat`.
-- **Document knowledge + prompt assembler** — `app/context/assemble.py assemble_system_prompt()` orders the system prompt for Gemini implicit prefix caching (stable prefix: character + user info + knowledge; dynamic suffix: memory + rag). `app/knowledge/` module: upload PDF/DOCX/TXT/MD → `extract` (pymupdf4llm/docx/plain) → LLM `summarize` → `store` (CRUD + per-conversation activation) → background `pipeline`; active `summary`-mode docs inject into the stable prefix via `build_summary_block`. Tables `documents`+`conversation_documents`; REST `/documents`, `/conversations/{id}/documents`. `full`/`rag` modes + embeddings are Phase 3 (not yet implemented).
+- **Document knowledge + prompt assembler** — `app/context/assemble.py assemble_system_prompt()` orders the prompt for Gemini implicit prefix caching (stable: character + voice + user info + knowledge; dynamic: memory + rag). `app/knowledge/`: upload PDF/DOCX/TXT/MD → `extract` → LLM `summarize` → `chunk` + `embed` (Gemini `gemini-embedding-2-preview`; summary-only degradation on failure) → `store` → background `pipeline`. Retrieval modes: `summary` (condensed, stable prefix), `full` (`budget.py` budget-guarded stuffing), `rag` (`retriever.py` eager multi-query cosine, 0.30 threshold → `dynamic_extra`). `build_knowledge_stable_block` = full+summary block. `app/conversation/`: `fillers.py` (cold-turn template pool + warm-turn model bridge, mutually exclusive), `voice.py` (no-symbol natural-language teaching, `concise`/`detailed`), `settings.py` (per-conversation `response_style`). Hardcoded conciseness removed from `PROMPT_TEMPLATE`. Tables `documents`+`conversation_documents`+`document_chunks`+`conversation_settings`. REST `/documents`, `/conversations/{id}/documents`, `/conversations/{id}/settings`. ⚠ Gemini embeddings need `GOOGLE_API_KEY` in `.env` (currently empty → `rag`/chunk-embed degrade to summary-only at runtime).
 - **Conversation memory** — `session.history` stores `{role, content}` pairs for in-session context. Also logged to `conversation_log` table for persistence.
 - **Voice input** — Web Speech API with EN/JP language selector. **Appends** to chatbox (doesn't overwrite typed text).
 - **TTS per-character** — Each character JSON has `tts.model_name`, `tts.sdp_ratio`, `tts.length`, `tts.style_weight`. These are the **baselines** — emotion-based modulation adjusts them per-sentence.
@@ -83,7 +83,8 @@ backend/app/
     *.json              # Character profiles (yuki, hana, ren, carlotta, etc.)
   memory/               # 4-layer memory (database, store, extractor, prompt_builder)
   context/assemble.py   # assemble_system_prompt() — cache-friendly stable/dynamic split
-  knowledge/            # Documents: extract, summarize, store, pipeline, prompt block, models
+  knowledge/            # Documents: extract, summarize, chunk, embeddings, retriever, budget, store, pipeline, prompt, models
+  conversation/         # Fillers, voice/teaching instruction, per-conversation settings (response_style)
   llm/
     prompt.py           # PROMPT_TEMPLATE + build_system_prompt() with animation list
     provider.py         # LLM routing with fallback
@@ -107,9 +108,9 @@ frontend/src/
     AvatarSubtitleBar.tsx  # Subtitle display under avatar
     AnimationPanelContent.tsx  # Animation settings content
     ModelSelectorContent.tsx  # Model settings content
-    KnowledgePanel.tsx  # Knowledge & Profile tabs (About You / Documents)
+    KnowledgePanel.tsx  # Response-style selector + Knowledge & Profile tabs (About You / Documents)
     UserInfoForm.tsx    # User info editor with global/conversation scope toggle
-    DocumentsTab.tsx    # Document upload, library, per-conversation activation (summary mode)
+    DocumentsTab.tsx    # Document upload, library, per-conversation activation (summary/full/rag)
     UnsavedChangesModal.tsx  # Warning for unsaved settings changes
     TtsPacingPanel.tsx  # Voice pacing settings
   styles/
@@ -129,6 +130,7 @@ frontend/src/
     useUserInfo.ts      # Global + per-conversation user info load/save
     useDocuments.ts     # Document library + per-conversation activation state
     useSubtitleSettings.ts  # Subtitle preferences
+    useResponseStyle.ts # Per-conversation concise/detailed response style
   lib/
     vrm.ts              # VRM expressions, viseme lip sync, idle animation, blink, wink
     vrmAnimation.ts     # VRMA loading, retargeting, playback (AnimationMixer)
@@ -179,11 +181,12 @@ frontend/public/
 - `docs/pacing_plan.md` — TTS emotion-modulated pacing design
 - `docs/vroid_plan.md` — VRM avatar migration plan
 - `docs/agent-create-character-guide.md` — Guide for AI agents creating new characters
-- `docs/superpowers/specs/2026-06-13-user-info-and-document-knowledge-design.md` — User Info + Document Knowledge design (Phase 1+2 implemented; Phase 3 retrieval pending)
+- `docs/superpowers/specs/2026-06-13-user-info-and-document-knowledge-design.md` — User Info + Document Knowledge design (Phase 1–3 implemented)
 - `docs/superpowers/plans/2026-06-13-phase{0,1,2,3}-*.md` — Per-phase implementation plans (execute in order)
 
 ## Change Log
 
+- **2026-06-13**: Document Knowledge Phase 3 (retrieval + modes + fillers + response style) — `app/knowledge/`: `embeddings.py` (Gemini `gemini-embedding-2-preview` + optional sentence-transformers fallback + `cosine_similarity`; raises→summary-only), `chunk.py`, `retriever.py` (eager multi-query cosine, 0.30 threshold → `dynamic_extra`), `budget.py` (`full`-mode ~4chars/tok guard, 200k default); `store.py` +`store_chunks`/`get_chunks`/`get_document_content`; `pipeline.py` chunks+embeds; `prompt.py` +`build_knowledge_stable_block`. `app/conversation/`: `fillers.py`, `voice.py`, `settings.py`. `handle_text_chat` rewired: full/rag/voice/bridge + `prefix_dirty` (filler on cold, bridge on warm, mutually exclusive). New tables `document_chunks`+`conversation_settings`. REST `GET/PUT /conversations/{id}/settings`. Frontend full/rag enabled + response-style selector (`useResponseStyle.ts`). Removed hardcoded conciseness from `PROMPT_TEMPLATE`. Fixed 3 plan bugs: pipeline module-level imports (monkeypatch target), inverted `prefix_dirty` condition, sig-check-before-bridge ordering. ⚠ Gemini embeddings NOT live-verified (empty `GOOGLE_API_KEY`); code path unit-tested via mock. numpy added as direct dep. 120 tests.
 - **2026-06-13**: Document Knowledge Phase 2 (upload + `summary` mode) — New `app/knowledge/` module: `extract.py` (pymupdf4llm PDF / python-docx DOCX / plain TXT+MD with heading section_map, plain-text fallback on failure), `summarize.py` (one LLM call → JSON summary + sections, first-para fallback), `store.py` (document CRUD + per-conversation activation; category→default retrieval mode), `pipeline.py` (async extract→summarize→store background task, marks `failed` on error), `models.py` (`Document` dataclass + `to_api_dict`), `prompt.py` (`build_summary_block` → stable prefix). New tables `documents` + `conversation_documents` (schema refinement: `content` + `file_path` columns; `document_chunks` deferred to Phase 3). REST: `POST/GET /documents`, `GET/DELETE /documents/{id}`, `PUT/GET /conversations/{id}/documents`. `handle_text_chat` passes active `summary`-mode docs via `assemble_system_prompt(stable_extra=...)`. Frontend `DocumentsTab.tsx` + `useDocuments.ts` (inline `VITE_BACKEND_PORT` API_URL — there is NO shared `lib/api`); `KnowledgePanel` Documents tab enabled (`full`/`rag` options disabled until Phase 3). Deps added: `pymupdf4llm`, `python-docx`. 95 tests. Files: `database.py`, `knowledge/{__init__,models,extract,summarize,store,pipeline,prompt}.py`, `main.py`, `websocket.py`, `tests/test_knowledge.py`, `useDocuments.ts`, `DocumentsTab.tsx`, `KnowledgePanel.tsx`, `knowledge.css`.
 - **2026-06-13**: Knowledge & Profile settings panel (Phase 1E, Task 1.8) — Added "🧠 Knowledge & Profile" header button + settings overlay with an "About You" tab. `useUserInfo` hook loads global + per-conversation user info via `GET /user-info` and `GET /conversations/{id}/user-info` (uses `VITE_BACKEND_PORT` API_URL pattern like `useModels`). `UserInfoForm` has a Global-default vs This-conversation scope toggle; conversation scope edits the effective merged info (global ∪ overrides) and saves the full draft as per-conversation overrides. List fields (interests/likes/dislikes/languages_learning) are comma-separated in the UI. `KnowledgePanel` is tabbed (Documents tab disabled — Phase 2). Backend User Info endpoints (Phase 1D) unchanged. Files: `useUserInfo.ts`, `KnowledgePanel.tsx`, `UserInfoForm.tsx`, `knowledge.css`, `useSettingsPanel.ts`, `SettingsOverlay.tsx`, `main.tsx`, `ChatPage.tsx`.
 - **2026-06-13**: TTS crash-loop fix — `docker compose down/up` created a fresh container; pyopenjtalk's runtime download of `open_jtalk_dic_utf_8-1.11` got interrupted, leaving a partial dict (missing `char.bin`/`unk.dic`) → `Failed to initialize Mecab` on every startup → restart loop. Root cause unmasked by reproducing `update_dict()` in-process with stderr visible (worker blacks-holes its own stderr). Fix: bake the complete dict into the image at build time (`tts-server/Dockerfile`, after `initialize.py`) with a build-fail guard on `char.bin`/`unk.dic`. Also fixed compose healthcheck path `/models`→`/models/info`. Files: `tts-server/Dockerfile`, `docker-compose.yml`.
@@ -192,7 +195,5 @@ frontend/public/
 - **2026-06-13**: Emotion system refactoring — VRM-driven dynamic emotion palette. `buildExpressionMap()` returns `VRMExpressionInfo` with detected expressions; frontend sends palette to backend via `vrm_palette` WS message; backend builds dynamic LLM prompt listing only emotions the VRM face can show. Dropped `thinking`/`shy`/`fear`/`disgust` from LLM vocabulary. Added `playful` (VRM 0.x Fun) and `relaxed` (VRM 1.0). Canonical emotions: happy, sad, angry, surprise, neutral, playful, relaxed. **Viseme lip sync** (A,I,U,E,O) replaces single "aa" mouth flap — kana-to-vowel extraction in `viseme.ts`, zero latency, amplitude × viseme shape. **LLM-triggered winking** via `WINK:left|right` protocol field using Blink_L/Blink_R expressions. **Auto-blink pauses during VRMA** animations. Protocol: `EMO:happy|WINK:right|ANIM:greeting|JP:...|EN:...`. 45 tests. Files: `vrm.ts`, `viseme.ts`, `vrmAnimation.ts`, `AudioPlayer.tsx`, `VRMCanvas.tsx`, `useWebSocket.ts`, `ChatPage.tsx`, `types.ts`, `parser.py`, `prompt.py`, `bert_vits.py`, `emotion_modulation.json`, `websocket.py`, `sentence_router.py`, `__init__.py`, all character JSONs.
 - **2026-06-12**: Roleplay architecture overhaul. Prompt restructured as actor's script with few-shot examples (`example_dialogue` field) and personality framing (`personality.frame`). Memory system now uses relevance-filtered facts (keyword overlap scoring, 15-fact cap, 800-char budget) instead of bulk loading. Memory section includes character name for perspective. Agent mode now includes assistant message history (was previously dropped). Added `try_recover_partial()` parser for truncated max_tokens responses. Character switch inserts system transition message. Validation now requires `background`, `speaking_style`, `relationship.attitude`. Carlotta filled with frame/examples/speaking style. Files: `prompt.py`, `parser.py`, `websocket.py`, `store.py`, `prompt_builder.py`, `__init__.py`, all character JSONs.
 - **2026-06-11**: VRMA animation system — Installed `@pixiv/three-vrm-animation`. Added `ANIM:id` optional field to streaming protocol (`EMO:happy|ANIM:greeting|JP:...|EN:...`). LLM prompt includes available animations from manifest. Frontend pre-loads VRMA files, retargets per VRM model, plays via `AnimationMixer`. Idle pauses during animation; expressions/lip sync continue. `AnimationPanel.tsx` for browsing, testing, and uploading `.vrma` files. Replaced manual `rotation_y` with `VRMUtils.rotateVRM0()`. Backend endpoints: `GET /animations`, `POST /animations/upload`, `GET /animation/{filename}`. Files: `vrmAnimation.ts`, `AnimationPanel.tsx`, `parser.py`, `prompt.py`, `sentence_router.py`, `websocket.py`, `VRMCanvas.tsx`, `ChatPage.tsx`, `useWebSocket.ts`, `types.ts`, `sentenceParser.ts`, `main.py`, `animations.json`.
-- **2026-06-10**: File-based VRM selection + character editing fixes. Pipeline performance optimization (gpt-oss-20b, raw_text streaming, TTS cache preload).
-- **2026-06-08**: VRM avatar migration (three-vrm, per-character models, dynamic expression mapping, lip sync, idle animation, auto-blink).
-- **2026-06-01**: Configurable backend port. Emotion-modulated TTS pacing. Persistent memory system Phase 1.
-- **2026-05-31**: Multi-character system. Conversation memory. Speech recognition. TTS fixes. Langfuse auth.
+- **2026-06-08 / 10**: VRM avatar migration (three-vrm, per-character models, dynamic expression mapping, lip sync, idle, auto-blink); file-based VRM selection + character editing fixes; pipeline perf (gpt-oss-20b, raw_text streaming, TTS cache preload).
+- **2026-05-31 / 06-01**: Multi-character system, conversation memory, speech recognition, TTS fixes, Langfuse auth; configurable backend port, emotion-modulated TTS pacing, persistent memory Phase 1.
