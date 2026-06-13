@@ -88,6 +88,8 @@ export interface SentenceMessage {
   english: string;
   /** Optional VRMA animation ID triggered by the LLM (e.g. "greeting"). */
   animation?: string | null;
+  /** Optional action from the LLM: "wink" or "closing_eyes". */
+  action?: string | null;
   /** Optional wink direction: "left" or "right". */
   wink?: string | null;
   /** Sequence number matching this sentence to its TTS audio chunk. */
@@ -154,6 +156,8 @@ export interface ChatMessage {
   english?: string;
   /** Optional VRMA animation ID (e.g. "greeting"). */
   animation?: string | null;
+  /** Optional action from the LLM: "wink" or "closing_eyes". */
+  action?: string | null;
   /** Optional wink direction from the LLM ("left" or "right"). */
   wink?: string | null;
   /** True while the LLM is still streaming raw text for this message. */
