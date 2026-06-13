@@ -145,3 +145,55 @@ def _row_to_dict(row) -> dict[str, Any]:
     elif d.get("section_map") is None:
         d["section_map"] = []
     return d
+
+
+# ── Document chunks ──────────────────────────────────────────────────────────
+
+
+def store_chunks(document_id: int, chunks: list[str], embeddings: list[list[float]] | None = None) -> None:
+    """Replace a document's chunks (and optional embeddings)."""
+    db = get_db()
+    db.execute("DELETE FROM document_chunks WHERE document_id=?", (document_id,))
+    for i, text in enumerate(chunks):
+        emb = None
+        if embeddings and i < len(embeddings):
+            import json as _json
+            emb = _json.dumps(embeddings[i])
+        db.execute(
+            """INSERT INTO document_chunks (document_id, chunk_index, text, embedding)
+               VALUES (?, ?, ?, ?)""",
+            (document_id, i, text, emb),
+        )
+    update_document(document_id, chunk_count=len(chunks))
+    db.commit()
+
+
+def get_chunks(document_ids: list[int]) -> list[dict]:
+    """Return chunks (with embeddings) for the given docs, for retrieval."""
+    if not document_ids:
+        return []
+    db = get_db()
+    placeholders = ",".join("?" * len(document_ids))
+    rows = db.query_all(
+        f"""SELECT id, document_id, chunk_index, text, embedding
+            FROM document_chunks
+            WHERE document_id IN ({placeholders})
+              AND embedding IS NOT NULL""",
+        tuple(document_ids),
+    )
+    import json as _json
+    out = []
+    for r in rows:
+        try:
+            emb = _json.loads(r["embedding"]) if r["embedding"] else None
+        except _json.JSONDecodeError:
+            emb = None
+        out.append({"id": r["id"], "document_id": r["document_id"], "text": r["text"], "embedding": emb})
+    return out
+
+
+def get_document_content(document_id: int) -> str:
+    """Full extracted content for `full`-mode stuffing."""
+    db = get_db()
+    row = db.query_one("SELECT content FROM documents WHERE id=?", (document_id,))
+    return row["content"] if row else ""

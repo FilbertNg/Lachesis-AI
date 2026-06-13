@@ -164,6 +164,7 @@ class TestPipeline:
         async def fake_summ(content, title):
             return "SUM", [{"heading": "H", "snippet": "s"}]
         monkeypatch.setattr(pl, "summarize_content", fake_summ)
+        monkeypatch.setattr(pl, "embed_texts", lambda texts: [[0.1] * 8 for _ in texts])
 
         await pl.process_document(did)
         doc = get_document(did)
@@ -290,3 +291,13 @@ class TestChunker:
     def test_empty_returns_empty(self):
         from app.knowledge.chunk import chunk_text
         assert chunk_text("") == []
+
+
+class TestChunkStore:
+    def test_store_and_get_chunks(self, tmp_db):
+        from app.knowledge.store import create_document, store_chunks, get_chunks
+        did = create_document(filename="a.txt", title="A", doc_type="txt", file_path="/tmp/a")
+        store_chunks(did, ["one", "two"], [[0.1, 0.2], [0.3, 0.4]])
+        chunks = get_chunks([did])
+        assert len(chunks) == 2
+        assert chunks[0]["embedding"] == [0.1, 0.2]

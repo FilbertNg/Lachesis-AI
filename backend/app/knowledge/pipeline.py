@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import logging
 
+from app.knowledge.chunk import chunk_text
+from app.knowledge.embeddings import embed_texts
 from app.knowledge.extract import extract_text
 from app.knowledge.summarize import summarize_content
-from app.knowledge.store import get_document, update_document
+from app.knowledge.store import get_document, store_chunks, update_document
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +26,19 @@ async def process_document(document_id: int) -> None:
             raise ValueError("Extracted text too short (possible empty/scan-only document)")
         summary, summary_sections = await summarize_content(content, doc["title"])
         sections = summary_sections or section_map
+
+        # Chunk + embed (best-effort; rag mode degrades to summary-only if this fails)
+        chunks = chunk_text(content)
+        embeddings = None
+        if chunks:
+            try:
+                embeddings = embed_texts(chunks)
+            except Exception as e:
+                logger.warning("Embedding failed for doc %s — rag disabled, summary-only: %s", document_id, e)
+                embeddings = None
+
+        store_chunks(document_id, chunks, embeddings)
+
         update_document(
             document_id,
             content=content,
