@@ -23,9 +23,13 @@ class TestFillers:
         s = pick_filler(vrm_palette=["happy"])
         assert s.emotion == "happy"
 
-    def test_bridge_instruction_when_warm(self):
-        out = build_bridge_instruction(prefix_dirty=False)
+    def test_bridge_instruction_when_warm_with_knowledge(self):
+        out = build_bridge_instruction(prefix_dirty=False, has_knowledge=True)
         assert "interesting" in out.lower() or "let me" in out.lower()
+
+    def test_no_bridge_when_warm_without_knowledge(self):
+        # Casual conversation (no RAG/knowledge) must NOT coach an acknowledgment
+        assert build_bridge_instruction(prefix_dirty=False, has_knowledge=False) == ""
 
     def test_no_bridge_when_cold(self):
         # cold turn already emitted a template filler; suppress the model bridge

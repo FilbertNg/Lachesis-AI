@@ -36,9 +36,17 @@ def pick_filler(vrm_palette: list[str] | None = None) -> ParsedSentence:
     jp, en = random.choice(_FILLER_POOL)
     palette = vrm_palette or ["neutral"]
     emotion = "neutral" if "neutral" in palette else palette[0]
-    return ParsedSentence(emotion=emotion, japanese=jp, english=en, animation=None, wink=None)
+    return ParsedSentence(emotion=emotion, japanese=jp, english=en, animation=None, action=None, wink=None)
 
 
-def build_bridge_instruction(prefix_dirty: bool) -> str:
-    """Return the model-led bridge instruction for WARM turns; '' on cold turns."""
-    return "" if prefix_dirty else _BRIDGE_INSTRUCTION
+def build_bridge_instruction(prefix_dirty: bool, has_knowledge: bool = False) -> str:
+    """Return the model-led bridge instruction; '' when cold OR no knowledge.
+
+    The bridge coaches a short acknowledgment ONLY when the turn actually drew on
+    retrieved knowledge (RAG hits / active docs). Casual conversation gets no
+    acknowledgment coaching, so it never opens with canned lines like
+    "That's an interesting question".
+    """
+    if prefix_dirty or not has_knowledge:
+        return ""
+    return _BRIDGE_INSTRUCTION
