@@ -30,3 +30,20 @@ class TestFillers:
     def test_no_bridge_when_cold(self):
         # cold turn already emitted a template filler; suppress the model bridge
         assert build_bridge_instruction(prefix_dirty=True) == ""
+
+
+class TestConversationSettings:
+    def test_default_is_concise(self, tmp_db):
+        from app.conversation.settings import get_response_style
+        assert get_response_style("convA") == "concise"
+
+    def test_set_and_get(self, tmp_db):
+        from app.conversation.settings import set_response_style, get_response_style
+        set_response_style("convA", "detailed")
+        assert get_response_style("convA") == "detailed"
+
+    def test_invalid_rejected(self, tmp_db):
+        import pytest
+        from app.conversation.settings import set_response_style
+        with pytest.raises(ValueError):
+            set_response_style("convA", "verbose")

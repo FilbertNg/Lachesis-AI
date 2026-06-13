@@ -704,6 +704,24 @@ async def api_delete_conversation(conversation_id: str) -> dict:
     return {"status": "deleted", "id": conversation_id}
 
 
+@app.get("/conversations/{conversation_id}/settings")
+async def get_convo_settings(conversation_id: str) -> dict:
+    from app.conversation.settings import get_response_style
+    return {"response_style": get_response_style(conversation_id)}
+
+
+@app.put("/conversations/{conversation_id}/settings")
+async def put_convo_settings(conversation_id: str, body: dict) -> dict:
+    from fastapi.responses import JSONResponse
+    from app.conversation.settings import set_response_style, get_response_style
+    try:
+        if "response_style" in body:
+            set_response_style(conversation_id, body["response_style"])
+    except ValueError as e:
+        return JSONResponse(status_code=422, content={"detail": str(e)})
+    return {"status": "saved", "response_style": get_response_style(conversation_id)}
+
+
 # ── User Info endpoints ──────────────────────────────────────────────────────
 
 
