@@ -9,8 +9,8 @@ type RetrievalMode = "summary" | "full" | "rag";
 
 /**
  * Documents tab — upload, library list with status, per-conversation activation
- * toggle + retrieval-mode selector. In Phase 2 only `summary` is functional;
- * `full`/`rag` are disabled with a "Phase 3" hint.
+ * toggle + retrieval-mode selector. All three modes are functional:
+ * `summary` (LLM-condensed), `full` (budget-guarded stuffing), `rag` (retrieval).
  */
 export function DocumentsTab({ conversationId }: DocumentsTabProps) {
   const { docs, active, upload, remove, setActiveSelections } = useDocuments(conversationId);
@@ -109,8 +109,8 @@ export function DocumentsTab({ conversationId }: DocumentsTabProps) {
                   onChange={(e) => void changeMode(doc.id, e.target.value as RetrievalMode)}
                 >
                   <option value="summary">summary</option>
-                  <option value="full" disabled>full (Phase 3)</option>
-                  <option value="rag" disabled>rag (Phase 3)</option>
+                  <option value="full">full</option>
+                  <option value="rag">rag</option>
                 </select>
                 <button
                   className="doc-delete-btn"
