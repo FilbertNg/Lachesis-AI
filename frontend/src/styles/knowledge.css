@@ -89,3 +89,129 @@
   font-size: 0.82rem;
   padding: 8px 0;
 }
+
+/* ── Documents tab ───────────────────────────────────────────────────────── */
+
+.upload-dropzone {
+  display: block;
+  padding: 16px;
+  border: 1.5px dashed var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), color var(--transition-fast);
+}
+
+.upload-dropzone:hover {
+  border-color: var(--accent);
+  color: var(--text);
+}
+
+.doc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.doc-item {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  padding: 10px 12px;
+}
+
+.doc-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.doc-item-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.88rem;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.doc-type-badge {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--surface-hover);
+  color: var(--text-muted);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.doc-status {
+  font-size: 0.78rem;
+  padding: 1px 0;
+}
+
+.doc-status-ready {
+  color: var(--accent);
+}
+
+.doc-status-failed {
+  color: #e57373;
+}
+
+.doc-status-processing {
+  color: var(--text-muted);
+}
+
+.doc-item-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.doc-active-toggle {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.doc-mode-select {
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-family: inherit;
+  outline: none;
+}
+
+.doc-mode-select:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.doc-delete-btn {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 0.95rem;
+  cursor: pointer;
+  padding: 2px 6px;
+  border-radius: 6px;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.doc-delete-btn:hover {
+  background: var(--surface-hover);
+  color: #e57373;
+}
