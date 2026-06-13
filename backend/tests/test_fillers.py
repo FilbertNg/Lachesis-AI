@@ -47,3 +47,20 @@ class TestConversationSettings:
         from app.conversation.settings import set_response_style
         with pytest.raises(ValueError):
             set_response_style("convA", "verbose")
+
+
+class TestVoiceInstruction:
+    def test_base_no_symbols_rule_always(self):
+        from app.conversation.voice import build_voice_instruction
+        for style in ("concise", "detailed"):
+            out = build_voice_instruction(style)
+            assert "natural" in out
+            assert "symbols" in out
+
+    def test_detailed_enables_longer(self):
+        from app.conversation.voice import build_voice_instruction
+        assert "step-by-step" in build_voice_instruction("detailed")
+
+    def test_concise_keeps_short(self):
+        from app.conversation.voice import build_voice_instruction
+        assert "concise" in build_voice_instruction("concise")
