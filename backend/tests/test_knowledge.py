@@ -301,3 +301,29 @@ class TestChunkStore:
         chunks = get_chunks([did])
         assert len(chunks) == 2
         assert chunks[0]["embedding"] == [0.1, 0.2]
+
+
+class TestRetriever:
+    def test_retrieve_ranks_relevant_chunk_first(self, tmp_db, monkeypatch):
+        from app.knowledge import retriever as rt
+        from app.knowledge.store import create_document, store_chunks, set_active_documents
+
+        did = create_document(filename="a.txt", title="Algorithms", doc_type="txt", category="teaching", file_path="/tmp/a")
+        # query embedding ~ chunk0 embedding (high sim); chunk1 orthogonal
+        store_chunks(did, ["greedy picks local optimum", "cooking ramen recipe"],
+                     [[1.0, 0.0], [0.0, 1.0]])
+        set_active_documents("convA", [{"document_id": did, "retrieval_mode": "rag"}])
+
+        # stub embed_texts: query "greedy" embeds near [1,0]
+        monkeypatch.setattr(rt, "embed_texts", lambda texts: [[0.99, 0.01]] * len(texts))
+        hits = rt.retrieve("convA", "explain greedy")
+        assert hits and "greedy" in hits[0]["text"]
+
+    def test_below_threshold_returns_empty(self, tmp_db, monkeypatch):
+        from app.knowledge import retriever as rt
+        from app.knowledge.store import create_document, store_chunks, set_active_documents
+        did = create_document(filename="a.txt", title="A", doc_type="txt", file_path="/tmp/a")
+        store_chunks(did, ["unrelated"], [[1.0, 0.0]])
+        set_active_documents("convA", [{"document_id": did, "retrieval_mode": "rag"}])
+        monkeypatch.setattr(rt, "embed_texts", lambda texts: [[0.0, 1.0]])   # orthogonal
+        assert rt.retrieve("convA", "hello", threshold=0.9) == []
