@@ -31,6 +31,7 @@ from app.memory import (
     get_effective_user_info,
 )
 from app.context.assemble import assemble_system_prompt
+from app.knowledge.prompt import build_summary_block
 from app.timing import Timer
 
 if TYPE_CHECKING:
@@ -256,17 +257,21 @@ async def handle_text_chat(
     )
     timer.mark("user_info_load")
 
+    # Knowledge: summary-mode docs go into the stable prefix (cached).
+    summary_block = build_summary_block(session.session_id)
+    timer.mark("knowledge_load")
+
     # Memory: dynamic suffix (existing AI-extracted layer, changes per turn).
     memory_text = get_memory_prompt_text(
         user_message, session.user_id, character_name=character.name,
     )
     timer.mark("memory_inject")
 
-    # Stable prefix = character + user info; dynamic suffix = memory.
-    # (stable_extra / dynamic_extra are empty in Phase 1; Phases 2/3 fill them.)
+    # Stable prefix = character + user info + summary docs; dynamic suffix = memory.
     system_prompt = assemble_system_prompt(
         character_prompt=character_prompt,
         user_info_block=user_info_text,
+        stable_extra=summary_block,
         memory_block=memory_text,
     )
 

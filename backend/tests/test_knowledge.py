@@ -224,3 +224,19 @@ class TestDocumentEndpoints:
         await delete_document_endpoint(did)
         listing = await list_documents_endpoint()
         assert listing["documents"] == []
+
+
+class TestSummaryBlock:
+    def test_builds_block_from_active_summaries(self, tmp_db):
+        from app.knowledge.store import create_document, update_document, set_active_documents
+        from app.knowledge.prompt import build_summary_block
+        did = create_document(filename="a.txt", title="Algorithms", doc_type="txt", category="teaching", file_path="/tmp/a")
+        update_document(did, summary="Greedy algorithms pick locally optimal steps.", status="ready")
+        set_active_documents("convA", [{"document_id": did, "retrieval_mode": "summary"}])
+        block = build_summary_block("convA")
+        assert "Algorithms" in block
+        assert "Greedy algorithms" in block
+
+    def test_empty_when_nothing_ready(self, tmp_db):
+        from app.knowledge.prompt import build_summary_block
+        assert build_summary_block("convA") == ""
