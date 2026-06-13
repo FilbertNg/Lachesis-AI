@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import logging
 import uuid
 from typing import TYPE_CHECKING
@@ -31,7 +32,11 @@ from app.memory import (
     get_effective_user_info,
 )
 from app.context.assemble import assemble_system_prompt
-from app.knowledge.prompt import build_summary_block
+from app.knowledge.prompt import build_knowledge_stable_block
+from app.knowledge.retriever import retrieve, format_retrieved_block
+from app.conversation.settings import get_response_style
+from app.conversation.voice import build_voice_instruction
+from app.conversation.fillers import build_bridge_instruction, pick_filler
 from app.timing import Timer
 
 if TYPE_CHECKING:
@@ -78,6 +83,8 @@ class SessionState:
         self.conversation_created: bool = False  # Lazy: True after first chat creates DB record
         self.vrm_palette: list[str] = ["happy", "sad", "angry", "neutral"]  # safe defaults
         self.vrm_has_wink: bool = False
+        self.prefix_dirty: bool = True   # first turn of a connection is always cold
+        self._last_prefix_signature: str = ""
 
     def add_message(self, role: str, content: str) -> None:
         """Add a message to conversation history, trimming old messages."""
@@ -249,30 +256,50 @@ async def handle_text_chat(
     )
     timer.mark("build_prompt")
 
-    # User Info: stable-prefix block (global default + per-conversation override).
-    # Separate from AI-extracted memory; injected into the cached prefix.
+    # ── Stable-prefix pieces (cached across turns) ──
+    # User Info (global default + per-conversation override) and the knowledge
+    # block (full docs budget-guarded + summary docs) both live in the cached prefix.
     user_info_text = format_user_info_block(
         get_effective_user_info(session.session_id, session.user_id),
         character_name=character.name,
     )
-    timer.mark("user_info_load")
+    knowledge_stable = build_knowledge_stable_block(session.session_id)
 
-    # Knowledge: summary-mode docs go into the stable prefix (cached).
-    summary_block = build_summary_block(session.session_id)
-    timer.mark("knowledge_load")
+    # Voice/teaching instruction is stable within a conversation (per response style).
+    response_style = get_response_style(session.session_id)
+    voice_instruction = build_voice_instruction(response_style)
 
-    # Memory: dynamic suffix (existing AI-extracted layer, changes per turn).
+    # Detect prefix change vs last turn → keep prefix_dirty honest. User Info edits,
+    # doc activation, and response-style changes happen via REST, so the WS spots
+    # them next turn through this signature diff and flips the turn cold.
+    _sig = hashlib.md5(
+        (voice_instruction + user_info_text + knowledge_stable).encode("utf-8")
+    ).hexdigest()
+    if _sig != session._last_prefix_signature:
+        session.prefix_dirty = True
+    session._last_prefix_signature = _sig
+
+    # Bridge instruction is mutually exclusive with the cold-turn template filler:
+    # a cold turn suppresses the bridge (the filler already acknowledges) to avoid a
+    # double-ack. Must be read AFTER the signature check updates prefix_dirty.
+    bridge_instruction = build_bridge_instruction(session.prefix_dirty)
+    timer.mark("context_load_stable")
+
+    # ── Dynamic-suffix pieces (change every turn) ──
     memory_text = get_memory_prompt_text(
         user_message, session.user_id, character_name=character.name,
     )
-    timer.mark("memory_inject")
+    rag_hits = retrieve(session.session_id, user_message)
+    rag_block = format_retrieved_block(rag_hits)
+    timer.mark("context_load")
 
-    # Stable prefix = character + user info + summary docs; dynamic suffix = memory.
+    # Stable prefix = character + voice + user info + knowledge; dynamic = memory + rag.
     system_prompt = assemble_system_prompt(
-        character_prompt=character_prompt,
+        character_prompt=character_prompt + voice_instruction + bridge_instruction,
         user_info_block=user_info_text,
-        stable_extra=summary_block,
+        stable_extra=knowledge_stable,
         memory_block=memory_text,
+        dynamic_extra=rag_block,
     )
 
     logger.info(
@@ -289,6 +316,14 @@ async def handle_text_chat(
             character_tts=character.tts,
             timer=timer,
         )
+
+    # Mask cache-cold TTFT with an instant in-character filler (cold turns only).
+    if session.prefix_dirty and router:
+        try:
+            await router.dispatch(pick_filler(session.vrm_palette))
+        except Exception as e:
+            logger.warning("Filler dispatch failed: %s", e)
+    session.prefix_dirty = False   # consume; warm unless the prefix changes later
 
     assistant_text = ""
     try:
