@@ -108,6 +108,35 @@ CREATE TABLE IF NOT EXISTS user_info (
 );
 CREATE INDEX IF NOT EXISTS idx_user_info_user_conv ON user_info(user_id, conversation_id);
 
+-- Document library (global, per user)
+CREATE TABLE IF NOT EXISTS documents (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id     INTEGER NOT NULL REFERENCES user_profile(id),
+    filename    TEXT NOT NULL,
+    title       TEXT NOT NULL,
+    doc_type    TEXT NOT NULL,                  -- pdf|docx|txt|md
+    category    TEXT NOT NULL DEFAULT 'other',  -- teaching|worldbuilding|notes|other
+    content     TEXT,                           -- extracted markdown/full text
+    summary     TEXT,                           -- LLM-condensed summary
+    section_map TEXT,                           -- JSON: [{heading, page, snippet}]
+    chunk_count INTEGER NOT NULL DEFAULT 0,
+    char_count  INTEGER NOT NULL DEFAULT 0,
+    status      TEXT NOT NULL DEFAULT 'processing',  -- processing|ready|failed
+    error       TEXT,
+    file_path   TEXT,                           -- raw uploaded file (for reprocessing)
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_documents_user ON documents(user_id);
+
+-- Per-conversation activation + retrieval mode
+CREATE TABLE IF NOT EXISTS conversation_documents (
+    conversation_id TEXT NOT NULL,
+    document_id     INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    retrieval_mode  TEXT NOT NULL DEFAULT 'summary',  -- summary|full|rag (full/rag in Phase 3)
+    enabled         INTEGER NOT NULL DEFAULT 1,
+    PRIMARY KEY (conversation_id, document_id)
+);
+
 -- Indexes for common queries
 CREATE INDEX IF NOT EXISTS idx_conversations_user_date
     ON conversations(user_id, created_at DESC);
