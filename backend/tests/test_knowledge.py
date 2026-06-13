@@ -70,3 +70,34 @@ class TestExtract:
         text, sections = extract_text(str(f), "docx")
         assert "plain bytes" in text    # fallback read it as raw text
         assert sections == []           # plain non-md path yields no sections
+
+
+class TestSummarize:
+    @pytest.mark.asyncio
+    async def test_summarize_parses_json(self, monkeypatch):
+        from app.knowledge import summarize as summ
+
+        class FakeResp:
+            content = '{"summary": "A short summary.", "sections": [{"heading": "Intro", "snippet": "s"}]}'
+
+        async def fake_ainvoke(messages):
+            return FakeResp()
+
+        monkeypatch.setattr(summ, "_get_llm", lambda: type("L", (), {"ainvoke": staticmethod(fake_ainvoke)})())
+        summary, sections = await summ.summarize_content("long content", "My Doc")
+        assert summary == "A short summary."
+        assert sections[0]["heading"] == "Intro"
+
+    @pytest.mark.asyncio
+    async def test_summarize_truncates_input(self, monkeypatch):
+        from app.knowledge import summarize as summ
+        captured = {}
+        class FakeResp:
+            content = '{"summary": "ok", "sections": []}'
+        async def fake_ainvoke(messages):
+            captured["prompt"] = messages[0]["content"]
+            return FakeResp()
+        monkeypatch.setattr(summ, "_get_llm", lambda: type("L", (), {"ainvoke": staticmethod(fake_ainvoke)})())
+        huge = "x " * 20000
+        await summ.summarize_content(huge, "Big")
+        assert len(captured["prompt"]) < len(huge)   # was truncated before sending
