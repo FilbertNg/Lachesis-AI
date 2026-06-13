@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 
 const backendPort = import.meta.env.VITE_BACKEND_PORT || "8000";
 const API_URL = `http://localhost:${backendPort}`;
@@ -12,8 +12,13 @@ export function useUserInfo(conversationId: string | null) {
   const [overrides, setOverrides] = useState<UserInfoFields>({});
   const [loading, setLoading] = useState(true);
 
+  // Only the FIRST load (or a conversation switch) flips the loading gate.
+  // Post-save reloads update state silently so the form doesn't unmount and
+  // scroll-jump back to the top while the user is editing.
+  const firstLoadDone = useRef(false);
+
   const load = useCallback(async () => {
-    setLoading(true);
+    if (!firstLoadDone.current) setLoading(true);
     try {
       const [g, c] = await Promise.all([
         fetch(`${API_URL}/user-info`).then((r) => r.json()),
@@ -24,8 +29,14 @@ export function useUserInfo(conversationId: string | null) {
       setGlobalInfo(g.fields ?? {});
       setOverrides((c as { overrides?: UserInfoFields }).overrides ?? {});
     } finally {
+      firstLoadDone.current = true;
       setLoading(false);
     }
+  }, [conversationId]);
+
+  // Reset the gate when the target conversation changes.
+  useEffect(() => {
+    firstLoadDone.current = false;
   }, [conversationId]);
 
   useEffect(() => {

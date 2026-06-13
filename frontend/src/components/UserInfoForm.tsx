@@ -165,6 +165,13 @@ export function UserInfoForm({ conversationId, userInfo }: UserInfoFormProps) {
   const [scope, setScope] = useState<Scope>("global");
   const [draft, setDraft] = useState<Record<string, FieldDraft>>({});
   const [savedFlash, setSavedFlash] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  // Switch scope AND clear any lingering saved-flash so it doesn't carry across tabs.
+  const changeScope = (next: Scope) => {
+    setScope(next);
+    setSavedFlash(false);
+  };
 
   // Source data for the active scope.
   // Global edits the global info directly.
@@ -176,10 +183,11 @@ export function UserInfoForm({ conversationId, userInfo }: UserInfoFormProps) {
 
   // Re-initialize draft when scope changes OR when the source data changes.
   // Keyed on scope + serialized source data so external reloads (e.g. after save) refresh the form.
+  // NOTE: we intentionally do NOT clear savedFlash here — a silent post-save reload
+  // also changes sourceKey and would otherwise erase the "✓ Saved!" feedback instantly.
   const sourceKey = `${scope}|${JSON.stringify(sourceData)}`;
   useEffect(() => {
     setDraft(fieldsToDraft(sourceData));
-    setSavedFlash(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceKey]);
 
@@ -194,14 +202,20 @@ export function UserInfoForm({ conversationId, userInfo }: UserInfoFormProps) {
   };
 
   const handleSave = async () => {
-    const fields = draftToFields(draft);
-    if (scope === "global") {
-      await userInfo.saveGlobal(fields);
-    } else {
-      await userInfo.saveOverride(fields);
+    if (saving) return;
+    setSaving(true);
+    try {
+      const fields = draftToFields(draft);
+      if (scope === "global") {
+        await userInfo.saveGlobal(fields);
+      } else {
+        await userInfo.saveOverride(fields);
+      }
+      setSavedFlash(true);
+      setTimeout(() => setSavedFlash(false), 2500);
+    } finally {
+      setSaving(false);
     }
-    setSavedFlash(true);
-    setTimeout(() => setSavedFlash(false), 2000);
   };
 
   if (userInfo.loading) {
@@ -222,13 +236,13 @@ export function UserInfoForm({ conversationId, userInfo }: UserInfoFormProps) {
       <div className="knowledge-scope-toggle">
         <button
           className={`toggle-btn ${scope === "global" ? "active" : ""}`}
-          onClick={() => setScope("global")}
+          onClick={() => changeScope("global")}
         >
           Global default
         </button>
         <button
           className={`toggle-btn ${scope === "conversation" ? "active" : ""}`}
-          onClick={() => setScope("conversation")}
+          onClick={() => changeScope("conversation")}
         >
           This conversation
         </button>
@@ -296,13 +310,13 @@ export function UserInfoForm({ conversationId, userInfo }: UserInfoFormProps) {
         <button
           className="settings-save-btn"
           onClick={handleSave}
-          disabled={!canSave}
+          disabled={!canSave || saving}
           style={{
-            background: canSave ? "var(--accent)" : "var(--surface-hover)",
-            color: canSave ? "var(--bg)" : "var(--text-muted)",
+            background: savedFlash || canSave ? "var(--accent)" : "var(--surface-hover)",
+            color: savedFlash || canSave ? "var(--bg)" : "var(--text-muted)",
           }}
         >
-          {savedFlash ? "✓ Saved!" : "💾 Save"}
+          {savedFlash ? "✓ Saved!" : saving ? "Saving…" : "💾 Save"}
         </button>
       </div>
     </div>
