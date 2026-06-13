@@ -348,3 +348,14 @@ class TestBudget:
         ids = bg.filter_full_within_budget([big, small], budget_tokens=10_000)
         assert big not in ids   # too big alone
         assert small in ids
+
+
+class TestFullBlock:
+    def test_full_block_stuffs_content(self, tmp_db):
+        from app.knowledge import prompt as kp
+        from app.knowledge.store import create_document, update_document, set_active_documents
+        did = create_document(filename="a.txt", title="Notes", doc_type="txt", category="teaching", file_path="/tmp/a")
+        update_document(did, content="Greedy algorithms choose the local optimum at each step.", summary="s", status="ready")
+        set_active_documents("convA", [{"document_id": did, "retrieval_mode": "full"}])
+        block = kp.build_knowledge_stable_block("convA")
+        assert "local optimum" in block     # full content present
