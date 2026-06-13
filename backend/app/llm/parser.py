@@ -16,7 +16,18 @@ class ParsedSentence:
     japanese: str
     english: str
     animation: str | None = None  # Optional VRMA animation ID (e.g. "greeting")
-    wink: str | None = None  # Optional wink direction: "left" or "right"
+    action: str | None = None  # Optional action: "wink" or "closing_eyes"
+    wink: str | None = None  # Legacy wink direction (back-compat); prefer `action`
+
+
+def _resolve_action(parts: dict[str, str]) -> str | None:
+    """ACTION: is canonical. Legacy WINK:<side> maps to action='wink'."""
+    action = parts.get("ACTION")
+    if action:
+        return action.strip()
+    if parts.get("WINK"):
+        return "wink"
+    return None
 
 
 def parse_sentence(line: str) -> ParsedSentence | None:
@@ -42,6 +53,7 @@ def parse_sentence(line: str) -> ParsedSentence | None:
             japanese=parts["JP"],
             english=parts["EN"],
             animation=parts.get("ANIM"),
+            action=_resolve_action(parts),
             wink=parts.get("WINK"),
         )
     return None
@@ -83,6 +95,7 @@ def try_recover_partial(line: str) -> ParsedSentence | None:
         japanese=japanese,
         english=english,
         animation=parts.get("ANIM"),
+        action=_resolve_action(parts),
         wink=parts.get("WINK"),
     )
 

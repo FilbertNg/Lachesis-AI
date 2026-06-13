@@ -107,6 +107,28 @@ class TestParseSentence:
             assert result is not None
             assert result.emotion == emotion
 
+    def test_action_field_parsed(self) -> None:
+        result = parse_sentence("EMO:happy|ACTION:wink|JP:こんにちは|EN:Hello!")
+        assert result is not None
+        assert result.action == "wink"
+
+    def test_action_closing_eyes(self) -> None:
+        result = parse_sentence("EMO:neutral|ACTION:closing_eyes|JP:うーん|EN:hmm")
+        assert result is not None
+        assert result.action == "closing_eyes"
+
+    def test_wink_alias_maps_to_action(self) -> None:
+        # Legacy WINK: still parses and is surfaced as action="wink"
+        result = parse_sentence("EMO:playful|WINK:left|JP:にゃ|EN:nya")
+        assert result is not None
+        assert result.action == "wink"
+        assert result.wink == "left"
+
+    def test_no_action_by_default(self) -> None:
+        result = parse_sentence("EMO:happy|JP:こんにちは|EN:Hello!")
+        assert result is not None
+        assert result.action is None
+
 
 class TestParseStream:
     """Tests for parse_stream (multi-line chunk)."""
