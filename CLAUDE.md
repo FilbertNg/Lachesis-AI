@@ -168,6 +168,7 @@ frontend/public/
 - `docs/pacing_plan.md` — TTS emotion-modulated pacing design
 - `docs/vroid_plan.md` — VRM avatar migration plan
 - `docs/agent-create-character-guide.md` — Guide for AI agents creating new characters
+- `docs/superpowers/specs/2026-06-13-user-info-and-document-knowledge-design.md` — User Info + Document Knowledge design (planned, not yet implemented)
 
 ## Change Log
 
