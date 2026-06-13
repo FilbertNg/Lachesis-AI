@@ -129,7 +129,7 @@ def _build_example_dialogue(character: CharacterProfile) -> str:
     return "\n".join(lines)
 
 
-def build_system_prompt(character: CharacterProfile, palette: list[str] | None = None, has_wink: bool = False) -> str:
+def build_system_prompt(character: CharacterProfile, palette: list[str] | None = None, has_wink: bool = False, has_blink: bool = False) -> str:
     """Build a system prompt from a character profile.
 
     Fills the template with character-specific data.
@@ -170,15 +170,32 @@ def build_system_prompt(character: CharacterProfile, palette: list[str] | None =
         .replace("{{emotion_list}}", emotion_list_str) \
         .replace("{{emotion_descriptions}}", emotion_descriptions_str)
 
-    # Conditionally add wink section
+    # Conditionally add the Actions section (palette-gated)
+    actions: list[str] = []
     if has_wink:
-        wink_section = """
-## Winking (optional)
-You can wink by adding WINK:left or WINK:right to a sentence.
-Format: EMO:<emotion>|WINK:<left|right>|JP:<text>|EN:<text>
-Use sparingly — only when being playful, teasing, or affectionate.
-"""
-        prompt = prompt.replace("## Tools", wink_section + "\n## Tools")
+        actions.append("wink")
+    if has_blink:
+        actions.append("closing_eyes")
+    if actions:
+        action_lines = []
+        if "wink" in actions:
+            action_lines.append(
+                '- ACTION:wink — wink your LEFT eye once (0.5s). Use sparingly, only '
+                "when being playful, teasing, or affectionate. One per response at most."
+            )
+        if "closing_eyes" in actions:
+            action_lines.append(
+                "- ACTION:closing_eyes — close both eyes and hold them shut for the "
+                "whole sentence (a thoughtful, recalling, or introspective pose)."
+            )
+        actions_section = (
+            "\n## Actions (optional)\n"
+            "You MAY add at most ONE action to a sentence via an ACTION: field.\n"
+            + "\n".join(action_lines)
+            + "\nFormat: EMO:<emotion>|ACTION:<wink|closing_eyes>|JP:<text>|EN:<text>\n"
+            "If unsure, omit ACTION: entirely.\n"
+        )
+        prompt = prompt.replace("## Tools", actions_section + "\n## Tools")
 
     return prompt
 
