@@ -92,7 +92,7 @@ class SentenceRouter:
             "japanese": sentence.japanese,
             "english": sentence.english,
             "animation": sentence.animation,
-            "wink": sentence.wink,
+            "action": sentence.action,
             "sequence": seq,
         })
 
