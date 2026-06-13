@@ -86,6 +86,10 @@ export interface UseWebSocketReturn {
   hasWink: boolean;
   /** Current wink direction ("left" or "right"), set when audio starts playing. */
   currentWink: string | null;
+  /** Current action ("wink" | "closing_eyes" | null), set when audio starts. */
+  currentAction: string | null;
+  /** Increments each time a wink action fires (drives the VRM one-shot). */
+  winkFireKey: number;
   /** Current sentence's JP text, set when audio starts playing (for viseme lip sync). */
   currentJapaneseText: string | null;
 }
@@ -109,7 +113,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
   const [currentPlayingSequence, setCurrentPlayingSequence] = useState<number | null>(null);
 
   // Map: sequence → sentence metadata (animation, emotion, wink, japanese) for audio-synced reveal
-  const sentenceMetaRef = useRef<Map<number, { animation: string | null; emotion: string; wink: string | null; japanese: string }>>(new Map());
+  const sentenceMetaRef = useRef<Map<number, { animation: string | null; emotion: string; action: string | null; wink: string | null; japanese: string }>>(new Map());
 
   // Ref-based sentence counter for fallback sequence numbers (avoids stale closure
   // without putting sentences.length in the useEffect deps, which would destroy
@@ -121,6 +125,8 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
   const [hasWink, setHasWink] = useState(false);
   const [currentWink, setCurrentWink] = useState<string | null>(null);
   const [currentJapaneseText, setCurrentJapaneseText] = useState<string | null>(null);
+  const [currentAction, setCurrentAction] = useState<string | null>(null);
+  const [winkFireKey, setWinkFireKey] = useState(0);
 
   // Conversation state
   const [conversations, setConversations] = useState<ConversationInfo[]>([]);
@@ -191,6 +197,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
           sentenceMetaRef.current.set(seq, {
             animation: data.animation ?? null,
             emotion: data.emotion,
+            action: data.action ?? null,
             wink: data.wink ?? null,
             japanese: data.japanese,
           });
@@ -209,6 +216,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
             japanese: data.japanese,
             english: data.english,
             animation: data.animation,
+            action: data.action ?? null,
             wink: data.wink ?? null,
             isPending: true,
             sequence: seq,
@@ -250,6 +258,8 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
           setIsStreaming(false);
           setCurrentAnimation(null);
           setCurrentWink(null);
+          setCurrentAction(null);
+          setCurrentPlayingSequence(null);
           sentenceMetaRef.current.clear();
           fetchConversations();
           break;
@@ -371,6 +381,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     setLastTranscription(null);
     setAudioChunk(null);
     setCurrentPlayingSequence(null);
+    setCurrentAction(null);
     setIsStreaming(true);
     sentenceMetaRef.current.clear();
     timing._marks = {}; // Reset timing for new request
@@ -388,8 +399,11 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     if (meta) {
       if (meta.animation) setCurrentAnimation(meta.animation);
       setCurrentEmotion(meta.emotion);
-      // Trigger wink only when audio starts playing (not before)
-      setCurrentWink(meta.wink);
+      setCurrentAction(meta.action);
+      // Fire a wink one-shot only when audio starts playing (not before)
+      if (meta.action === "wink") {
+        setWinkFireKey((k) => k + 1);
+      }
       // Expose JP text for viseme lip sync
       setCurrentJapaneseText(meta.japanese);
     }
@@ -514,5 +528,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     hasWink,
     currentWink,
     currentJapaneseText,
+    currentAction,
+    winkFireKey,
   };
 }
