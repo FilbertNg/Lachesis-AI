@@ -19,20 +19,22 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { VRMLoaderPlugin, VRMUtils } from "@pixiv/three-vrm";
 import type { VRM } from "@pixiv/three-vrm";
 import {
-  applyEmotion,
   buildExpressionMap,
   resetEmotionCache,
   updateLipSync,
   resetLipSync,
   updateIdleAnimation,
-  startAutoBlink,
-  stopAutoBlink,
-  triggerWink,
-  setVisemeTimeline,
+  updateFace,
+  setExpressionEnvelope,
+  setClosingEyes,
+  clearExpressionEnvelope,
+  clearClosingEyes,
+  triggerWinkEased,
+  resetMouth,
   clearVisemeTimeline,
+  setBlinkPaused,
 } from "../lib/vrm";
 import type { VRMExpressionInfo } from "../lib/vrm";
-import { buildVisemeTimeline } from "../lib/viseme";
 import {
   preloadVRMAAnimations,
   retargetClipsForVRM,
@@ -51,8 +53,6 @@ const MAX_ZOOM = 8;
 interface VRMCanvasProps {
   /** URL of the .vrm file (relative to public/, e.g. "/vrm/hana_default.vrm"). */
   modelUrl: string;
-  /** Current emotion string from the backend (e.g. "happy", "sad"). */
-  emotion: string;
   /** Audio amplitude 0–1 from AudioPlayer, used for lip sync. */
   amplitude: number;
   /** Y-axis rotation in radians to fix models that face away from the camera. */
@@ -61,19 +61,19 @@ interface VRMCanvasProps {
   animation?: string | null;
   /** Called when VRM expression palette is detected after loading a model. */
   onPaletteDetected?: (info: VRMExpressionInfo) => void;
-  /** Wink direction ("left" or "right"), set when TTS audio starts playing. */
-  wink?: string | null;
-  /** Incrementing key to trigger wink re-fire for same-side consecutive winks. */
-  winkKey?: number;
-  /** Current sentence's JP text for viseme lip sync, set when audio starts. */
-  japaneseText?: string | null;
+  /** Active sentence envelope: emotion + action + audio start time + duration. */
+  activeSentence?: { emotion: string; action: string | null; startTime: number; duration: number } | null;
+  /** Increments each time a wink action fires (drives the 0.5s one-shot). */
+  winkFireKey?: number;
+  /** Increments each time TTS finishes (triggers mouth/expression reset). */
+  ttsDoneKey?: number;
 }
 
 /**
  * Renders a VRM avatar inside a responsive Three.js canvas.
  * Shows a placeholder when no model URL is provided.
  */
-export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animation, onPaletteDetected, wink, winkKey, japaneseText }: VRMCanvasProps) {
+export function VRMCanvas({ modelUrl, amplitude, animation, onPaletteDetected, activeSentence, winkFireKey, ttsDoneKey }: VRMCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const sceneRef = useRef<THREE.Scene | null>(null);
@@ -323,6 +323,12 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
             updateIdleAnimation(vrm, elapsed);
           }
 
+          // Pause natural blink during VRMA playback
+          setBlinkPaused(isAnimationPlaying());
+
+          // Drive the face: emotion/closing_eyes envelopes, wink one-shot, blink.
+          updateFace(vrm);
+
           // Lip sync (always active — independent of bone animation)
           updateLipSync(vrm, amplitudeRef.current);
 
@@ -336,10 +342,7 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
           renderer.render(scene, camera);
         };
 
-        // Start auto-blink
-        startAutoBlink(vrm);
-
-        // Reset caches for fresh model
+        // Reset caches for fresh model (auto-blink is frame-driven via updateFace)
         resetEmotionCache();
         resetLipSync();
 
@@ -366,9 +369,6 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
         cancelAnimationFrame(animFrameIdRef.current);
         animFrameIdRef.current = 0;
       }
-
-      // Stop blink timer
-      stopAutoBlink();
 
       // Dispose VRMA animation mixer
       disposeMixer();
@@ -415,25 +415,39 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
   }, [modelUrl]);
 
   // ── Apply emotion changes ───────────────────────────────────────────────
+  // ── Drive expression envelope when a new sentence's audio starts ─────────
   useEffect(() => {
-    const vrm = vrmRef.current;
-    if (!vrm) return;
-    applyEmotion(vrm, emotion);
-  }, [emotion]);
+    if (!activeSentence) return;
+    setExpressionEnvelope(activeSentence.emotion, activeSentence.duration);
+    if (activeSentence.action === "closing_eyes") {
+      setClosingEyes(activeSentence.duration);
+    } else {
+      clearClosingEyes();
+    }
+  }, [activeSentence]);
 
-  // ── Play animation when animation prop changes ─────────────────────────
+  // ── Fire eased wink one-shot when winkFireKey changes ────────────────────
+  useEffect(() => {
+    if (!winkFireKey) return;
+    triggerWinkEased();
+  }, [winkFireKey]);
+
+  // ── Reset mouth + envelopes when TTS finishes ────────────────────────────
+  useEffect(() => {
+    if (!ttsDoneKey) return;
+    const vrm = vrmRef.current;
+    clearExpressionEnvelope();
+    clearClosingEyes();
+    clearVisemeTimeline();
+    if (vrm) resetMouth(vrm);
+  }, [ttsDoneKey]);
+
+  // ── Play animation when animation prop changes ───────────────────────────
   useEffect(() => {
     if (animation) {
       playAnimation(animation);
     }
   }, [animation]);
-
-  // ── Trigger wink when wink prop changes ─────────────────────────────────
-  useEffect(() => {
-    const vrm = vrmRef.current;
-    if (!vrm || !wink) return;
-    triggerWink(vrm, wink as "left" | "right");
-  }, [wink, winkKey]);
 
   // ── Handle resize ───────────────────────────────────────────────────────
   // Triggers an immediate sync when the container resizes; the per-frame
