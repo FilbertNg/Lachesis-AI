@@ -19,7 +19,7 @@ services:
       # This avoids re-downloading ~2 GB of BERT + voice models on every build
       - tts-models:/app/model_assets
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/models')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:5000/models/info')"]
       interval: 30s
       timeout: 10s
       retries: 5
