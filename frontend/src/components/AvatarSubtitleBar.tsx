@@ -26,7 +26,8 @@ export function AvatarSubtitleBar({ currentText, settings, onToggleVisibility }:
       setVisibleText(currentText);
       setIsFading(false);
     } else if (visibleText && !isFading) {
-      // currentText became null while we have visible text: hold 1s, then fade out
+      // currentText became null (TTS ended): hold ~2.7s, then fade out ~0.5s
+      // → subtitle gone ~3s after TTS done.
       fadeTimerRef.current = setTimeout(() => {
         setIsFading(true);
         // After the CSS fade-out transition completes, clear the text
@@ -34,8 +35,8 @@ export function AvatarSubtitleBar({ currentText, settings, onToggleVisibility }:
           setVisibleText(null);
           setIsFading(false);
           fadeTimerRef.current = null;
-        }, 300); // matches CSS transition duration
-      }, 1000); // 1 second hold before fading
+        }, 500); // matches CSS transition duration below
+      }, 2700); // hold before fading
     }
 
     return () => {
@@ -57,7 +58,7 @@ export function AvatarSubtitleBar({ currentText, settings, onToggleVisibility }:
       style={{
         fontSize: `${settings.fontSize}px`,
         opacity: isFading ? 0 : 1,
-        transition: "opacity 0.3s ease",
+        transition: "opacity 0.5s ease",
       }}
     >
       <button
