@@ -11,6 +11,13 @@ from app.llm.provider import get_llm, get_llm_with_fallback, stream_with_fallbac
 class TestGetLLM:
     """Tests for get_llm (simple fallback chain)."""
 
+    def test_provider_chain_gemini_first(self) -> None:
+        """Gemini must be the primary provider, then OpenRouter, then Groq."""
+        from app.llm.provider import PROVIDER_CHAIN
+
+        names = [name for _env, name, _factory in PROVIDER_CHAIN]
+        assert names == ["Gemini", "OpenRouter", "Groq"]
+
     def test_raises_without_any_api_key(self) -> None:
         """Should raise RuntimeError when no API key is configured.
 

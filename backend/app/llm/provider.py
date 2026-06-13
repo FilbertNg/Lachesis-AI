@@ -1,6 +1,6 @@
 """LLM provider routing with fallback chain.
 
-Supports: OpenRouter → Groq → Gemini → local Ollama.
+Supports: Gemini → OpenRouter → Groq → local Ollama.
 All cloud providers use the OpenAI-compatible SDK (langchain-openai).
 """
 
@@ -72,14 +72,14 @@ def get_ollama_llm(model: str = "qwen3:8b") -> ChatOpenAI:
 # ── Fallback chain ──────────────────────────────────────────────────────────
 
 PROVIDER_CHAIN: list[tuple[str, str, object]] = [
+    ("GOOGLE_API_KEY", "Gemini", get_gemini_llm),
     ("OPENROUTER_API_KEY", "OpenRouter", get_openrouter_llm),
     ("GROQ_API_KEY", "Groq", get_groq_llm),
-    ("GOOGLE_API_KEY", "Gemini", get_gemini_llm),
 ]
 
 
 def get_llm() -> ChatOpenAI:
-    """Get LLM with fallback chain: OpenRouter → Groq → Gemini → Ollama.
+    """Get LLM with fallback chain: Gemini → OpenRouter → Groq → Ollama.
 
     Raises RuntimeError if no provider is configured.
     """
