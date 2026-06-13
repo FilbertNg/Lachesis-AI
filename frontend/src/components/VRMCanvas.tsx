@@ -83,6 +83,8 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
   const controlsRef = useRef<OrbitControls | null>(null);
   const animFrameIdRef = useRef<number>(0);
   const amplitudeRef = useRef(amplitude);
+  // Holds the per-init size-sync fn so the ResizeObserver can trigger it too
+  const syncSizeRef = useRef<(() => void) | null>(null);
 
   const [loadError, setLoadError] = useState<string | null>(null);
   const [loadProgress, setLoadProgress] = useState(0);
@@ -203,16 +205,29 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
         };
         renderer.domElement.addEventListener("wheel", onWheel, { passive: false });
 
-        // --- Size the renderer to the container (with fixed aspect) ---
-        const updateSize = () => {
+        // --- Keep renderer + camera aspect in sync with the container ---
+        // The drawing buffer MUST match the CSS box, and the camera aspect MUST
+        // equal width/height — otherwise the browser stretches the frozen buffer
+        // to fit the CSS box and the model distorts (horizontal squeeze) when the
+        // divider moves. We check every frame (cheap no-op when unchanged) because
+        // a ResizeObserver alone proved unreliable for this layout.
+        let lastW = -1;
+        let lastH = -1;
+        const syncSize = () => {
           const w = container.clientWidth;
           const h = container.clientHeight;
-          // Camera keeps fixed aspect; renderer fills container
-          // updateStyle=false prevents setting explicit CSS px on the canvas,
-          // which would block the container from shrinking back after expansion
+          if (w === 0 || h === 0) return;
+          if (w === lastW && h === lastH) return;
+          lastW = w;
+          lastH = h;
+          camera.aspect = w / h;
+          camera.updateProjectionMatrix();
+          // updateStyle=false: don't set explicit CSS px on the canvas (that
+          // blocked the container from shrinking back after expansion).
           renderer.setSize(w, h, false);
         };
-        updateSize();
+        syncSizeRef.current = syncSize;
+        syncSize();
 
         // --- Lights ---
         const dirLight = new THREE.DirectionalLight(0xffffff, Math.PI);
@@ -313,6 +328,10 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
 
           // Update VRM (spring bones, expressions, etc.)
           vrm.update(delta);
+
+          // Keep the canvas buffer + camera aspect matched to the container
+          // (handles divider resizes that the ResizeObserver may miss).
+          syncSize();
 
           renderer.render(scene, camera);
         };
@@ -417,22 +436,12 @@ export function VRMCanvas({ modelUrl, emotion, amplitude, rotationY = 0, animati
   }, [wink, winkKey]);
 
   // ── Handle resize ───────────────────────────────────────────────────────
+  // Triggers an immediate sync when the container resizes; the per-frame
+  // syncSize() in the render loop is the actual guarantee.
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
-
-    const observer = new ResizeObserver(() => {
-      const renderer = rendererRef.current;
-      const camera = cameraRef.current;
-      if (!renderer || !camera || !container) return;
-
-      const w = container.clientWidth;
-      const h = container.clientHeight;
-      camera.aspect = w / h;
-      camera.updateProjectionMatrix();
-      renderer.setSize(w, h, false);
-    });
-
+    const observer = new ResizeObserver(() => syncSizeRef.current?.());
     observer.observe(container);
     return () => observer.disconnect();
   }, []);
