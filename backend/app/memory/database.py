@@ -96,6 +96,18 @@ CREATE TABLE IF NOT EXISTS conversations (
     updated_at    TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- Structured User Info: global default (conversation_id='') + per-conversation overrides
+CREATE TABLE IF NOT EXISTS user_info (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id         INTEGER NOT NULL REFERENCES user_profile(id),
+    conversation_id TEXT NOT NULL DEFAULT '',   -- '' = global default; otherwise a conversation id
+    field_key       TEXT NOT NULL,
+    field_value     TEXT NOT NULL,              -- JSON for list-typed fields
+    updated_at      TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(user_id, conversation_id, field_key)
+);
+CREATE INDEX IF NOT EXISTS idx_user_info_user_conv ON user_info(user_id, conversation_id);
+
 -- Indexes for common queries
 CREATE INDEX IF NOT EXISTS idx_conversations_user_date
     ON conversations(user_id, created_at DESC);
