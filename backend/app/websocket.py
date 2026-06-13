@@ -83,6 +83,7 @@ class SessionState:
         self.conversation_created: bool = False  # Lazy: True after first chat creates DB record
         self.vrm_palette: list[str] = ["happy", "sad", "angry", "neutral"]  # safe defaults
         self.vrm_has_wink: bool = False
+        self.vrm_has_blink: bool = False
         self.prefix_dirty: bool = True   # first turn of a connection is always cold
         self._last_prefix_signature: str = ""
 
@@ -252,7 +253,8 @@ async def handle_text_chat(
 
     character = session.character
     character_prompt = build_system_prompt(
-        character, palette=session.vrm_palette, has_wink=session.vrm_has_wink,
+        character, palette=session.vrm_palette,
+        has_wink=session.vrm_has_wink, has_blink=session.vrm_has_blink,
     )
     timer.mark("build_prompt")
 
@@ -279,12 +281,6 @@ async def handle_text_chat(
         session.prefix_dirty = True
     session._last_prefix_signature = _sig
 
-    # Bridge instruction is mutually exclusive with the cold-turn template filler:
-    # a cold turn suppresses the bridge (the filler already acknowledges) to avoid a
-    # double-ack. Must be read AFTER the signature check updates prefix_dirty.
-    bridge_instruction = build_bridge_instruction(session.prefix_dirty)
-    timer.mark("context_load_stable")
-
     # ── Dynamic-suffix pieces (change every turn) ──
     memory_text = get_memory_prompt_text(
         user_message, session.user_id, character_name=character.name,
@@ -292,6 +288,13 @@ async def handle_text_chat(
     rag_hits = retrieve(session.session_id, user_message)
     rag_block = format_retrieved_block(rag_hits)
     timer.mark("context_load")
+
+    # Bridge instruction is mutually exclusive with the cold-turn template filler:
+    # a cold turn suppresses the bridge (the filler already acknowledges) to avoid a
+    # double-ack. Gated by actual knowledge retrieval so casual conversation isn't
+    # coached into a canned "That's an interesting question" opener.
+    bridge_instruction = build_bridge_instruction(session.prefix_dirty, has_knowledge=bool(rag_hits))
+    timer.mark("context_load_stable")
 
     # Stable prefix = character + voice + user info + knowledge; dynamic = memory + rag.
     system_prompt = assemble_system_prompt(
