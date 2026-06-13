@@ -273,3 +273,20 @@ class TestEmbeddings:
         from app.knowledge.embeddings import cosine_similarity
         assert cosine_similarity([1, 0, 0], [1, 0, 0]) > 0.999
         assert cosine_similarity([1, 0, 0], [0, 1, 0]) < 0.01
+
+
+class TestChunker:
+    def test_chunks_respect_target_size(self):
+        from app.knowledge.chunk import chunk_text
+        text = ("Sentence one. " * 200)   # ~1800 words
+        chunks = chunk_text(text, target_words=100, overlap_words=20)
+        assert len(chunks) > 1
+        assert all(len(c.split()) <= 140 for c in chunks)   # target + overlap slack
+
+    def test_short_text_one_chunk(self):
+        from app.knowledge.chunk import chunk_text
+        assert chunk_text("short text", target_words=100) == ["short text"]
+
+    def test_empty_returns_empty(self):
+        from app.knowledge.chunk import chunk_text
+        assert chunk_text("") == []
