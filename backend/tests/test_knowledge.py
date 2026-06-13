@@ -327,3 +327,24 @@ class TestRetriever:
         set_active_documents("convA", [{"document_id": did, "retrieval_mode": "rag"}])
         monkeypatch.setattr(rt, "embed_texts", lambda texts: [[0.0, 1.0]])   # orthogonal
         assert rt.retrieve("convA", "hello", threshold=0.9) == []
+
+
+class TestBudget:
+    def test_all_full_fit(self, tmp_db):
+        from app.knowledge import budget as bg
+        from app.knowledge.store import create_document, update_document
+        d1 = create_document(filename="a.txt", title="A", doc_type="txt", file_path="/tmp/a")
+        update_document(d1, content="x" * 100, status="ready")
+        ids = bg.filter_full_within_budget([d1], budget_tokens=10_000)
+        assert ids == [d1]
+
+    def test_exceeds_budget_drops_last(self, tmp_db):
+        from app.knowledge import budget as bg
+        from app.knowledge.store import create_document, update_document
+        big = create_document(filename="big.txt", title="Big", doc_type="txt", file_path="/tmp/big")
+        update_document(big, content="y" * 100_000, status="ready")   # ~25k tokens
+        small = create_document(filename="s.txt", title="S", doc_type="txt", file_path="/tmp/s")
+        update_document(small, content="z" * 100, status="ready")
+        ids = bg.filter_full_within_budget([big, small], budget_tokens=10_000)
+        assert big not in ids   # too big alone
+        assert small in ids
