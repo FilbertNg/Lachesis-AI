@@ -27,7 +27,10 @@ from app.memory import (
     extract_facts,
     detect_episode,
     get_memory_prompt_text,
+    format_user_info_block,
+    get_effective_user_info,
 )
+from app.context.assemble import assemble_system_prompt
 from app.timing import Timer
 
 if TYPE_CHECKING:
@@ -240,16 +243,32 @@ async def handle_text_chat(
     timer.mark("ensure_conversation")
 
     character = session.character
-    system_prompt = build_system_prompt(character, palette=session.vrm_palette, has_wink=session.vrm_has_wink)
+    character_prompt = build_system_prompt(
+        character, palette=session.vrm_palette, has_wink=session.vrm_has_wink,
+    )
     timer.mark("build_prompt")
 
-    # Inject memory block into system prompt (with character perspective + relevance filtering)
+    # User Info: stable-prefix block (global default + per-conversation override).
+    # Separate from AI-extracted memory; injected into the cached prefix.
+    user_info_text = format_user_info_block(
+        get_effective_user_info(session.session_id, session.user_id),
+        character_name=character.name,
+    )
+    timer.mark("user_info_load")
+
+    # Memory: dynamic suffix (existing AI-extracted layer, changes per turn).
     memory_text = get_memory_prompt_text(
         user_message, session.user_id, character_name=character.name,
     )
-    if memory_text:
-        system_prompt += memory_text
     timer.mark("memory_inject")
+
+    # Stable prefix = character + user info; dynamic suffix = memory.
+    # (stable_extra / dynamic_extra are empty in Phase 1; Phases 2/3 fill them.)
+    system_prompt = assemble_system_prompt(
+        character_prompt=character_prompt,
+        user_info_block=user_info_text,
+        memory_block=memory_text,
+    )
 
     logger.info(
         "Text chat: character=%s, session=%s, message='%s', agent=%s",
