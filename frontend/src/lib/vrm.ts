@@ -6,7 +6,6 @@
  * at load time and building a dynamic mapping.
  */
 import type { VRM } from "@pixiv/three-vrm";
-import { onAnimationStateChange } from "./vrmAnimation";
 
 // ── Envelope math (pure) ─────────────────────────────────────────────────────
 
@@ -253,33 +252,6 @@ export function resetEmotionCache(): void {
   lastAppliedEmotion = "";
 }
 
-/**
- * Trigger a wink animation on the VRM model.
- *
- * Sets Blink_L or Blink_R to 1.0 for ~300ms, then clears it.
- * Pauses auto-blink during the wink to avoid conflicts.
- */
-export function triggerWink(vrm: VRM, side: "left" | "right"): void {
-  const manager = vrm.expressionManager;
-  if (!manager) return;
-
-  const exprName = side === "left" ? blinkLName : blinkRName;
-  if (!exprName) {
-    console.warn(`[VRM] Wink ${side} not available on this model`);
-    return;
-  }
-
-  // Pause auto-blink during wink
-  if (blinkName) {
-    manager.setValue(blinkName, 0);
-  }
-
-  manager.setValue(exprName, 1.0);
-  setTimeout(() => {
-    manager.setValue(exprName, 0);
-  }, 300);
-}
-
 // ── Lip Sync ──────────────────────────────────────────────────────────────────
 
 /** How quickly the mouth opens/closes (higher = snappier). */
@@ -287,6 +259,56 @@ const LERP_SPEED = 0.3;
 
 /** Persisted mouth value for smooth interpolation. */
 let currentMouthValue = 0;
+
+// ── Expression Envelope Engine ───────────────────────────────────────────────
+
+let expressionEnvelope: { emotion: string; startTime: number; duration: number } | null = null;
+let closingEyesEnvelope: { startTime: number; duration: number } | null = null;
+let winkOneShot: { startTime: number } | null = null;
+const WINK_DURATION_SEC = 0.5;
+
+/** Start the per-sentence emotion envelope now, lasting `durationSec`. */
+export function setExpressionEnvelope(emotion: string, durationSec: number): void {
+  expressionEnvelope = {
+    emotion,
+    startTime: performance.now(),
+    duration: Math.max(0, durationSec),
+  };
+}
+
+/** Clear the emotion envelope (value will fall to 0 next frame). */
+export function clearExpressionEnvelope(): void {
+  expressionEnvelope = null;
+}
+
+/** Start a closing_eyes envelope (blink expression) for `durationSec`. */
+export function setClosingEyes(durationSec: number): void {
+  closingEyesEnvelope = {
+    startTime: performance.now(),
+    duration: Math.max(0, durationSec),
+  };
+}
+
+/** Clear closing_eyes (eyes open). */
+export function clearClosingEyes(): void {
+  closingEyesEnvelope = null;
+}
+
+/** Fire a 0.5s eased left-eye wink one-shot now. */
+export function triggerWinkEased(): void {
+  winkOneShot = { startTime: performance.now() };
+}
+
+/** Zero every viseme + lip expression so the mouth deterministically closes. */
+export function resetMouth(vrm: VRM): void {
+  const manager = vrm.expressionManager;
+  if (!manager) return;
+  for (const name of Object.values(resolvedVisemeNames)) {
+    manager.setValue(name, 0);
+  }
+  if (lipSyncName) manager.setValue(lipSyncName, 0);
+  currentMouthValue = 0;
+}
 
 /**
  * Update VRM lip sync from audio amplitude and optional viseme timeline.
@@ -423,90 +445,105 @@ export function updateIdleAnimation(vrm: VRM, time: number): void {
   }
 }
 
-// ── Auto-Blink ────────────────────────────────────────────────────────────────
+// ── Natural Auto-Blink (frame-driven, eased) ─────────────────────────────────
 
-let blinkTimeoutId: ReturnType<typeof setTimeout> | null = null;
-let blinkClearId: ReturnType<typeof setTimeout> | null = null;
-
-/** Unsubscribe function for animation state changes (stored for cleanup). */
-let animStateUnsub: (() => void) | null = null;
-
-/** Whether blink is currently paused due to VRMA animation. */
+/** Whether blink is paused (set by VRMA playback state from the render loop). */
 let blinkPaused = false;
+/** Set by the render loop each frame to reflect VRMA playback state. */
+export function setBlinkPaused(paused: boolean): void {
+  blinkPaused = paused;
+}
 
-/**
- * Start an auto-blink timer for a VRM model.
- *
- * Fires every 3–5 seconds (randomized), setting the blink expression
- * to 1.0 for 150ms, then back to 0.
- * Automatically pauses during VRMA animations and resumes after.
- */
-export function startAutoBlink(vrm: VRM): void {
-  stopAutoBlink();
+let nextBlinkAt: number = 0;
+let blinkAnim: { startTime: number } | null = null;
+const BLINK_CLOSE_SEC = 0.12;
+const BLINK_HOLD_SEC = 0.04;
+const BLINK_OPEN_SEC = 0.18;
 
-  if (!blinkName) {
-    console.warn("[VRM] No blink expression found — auto-blink disabled");
+/** Eased natural blink, called every frame. Skipped during VRMA / closing_eyes. */
+function naturalBlinkValue(vrm: VRM): void {
+  if (!blinkName) return;
+  const manager = vrm.expressionManager;
+  if (!manager) return;
+  const paused = blinkPaused || closingEyesEnvelope !== null;
+  const now = performance.now();
+
+  if (paused) {
+    blinkAnim = null;
+    if (nextBlinkAt < now) nextBlinkAt = now + 3000 + Math.random() * 2000;
+    // Don't fight closing_eyes; otherwise ensure eyes are open while paused.
+    if (!closingEyesEnvelope) manager.setValue(blinkName, 0);
     return;
   }
 
-  console.log("[VRM] Auto-blink started, blinkName:", blinkName);
-
-  const scheduleNext = () => {
-    const delay = 3000 + Math.random() * 2000;
-    blinkTimeoutId = setTimeout(() => {
-      // Skip if paused by animation or wink
-      if (blinkPaused) {
-        scheduleNext();
-        return;
-      }
-
-      const manager = vrm.expressionManager;
-      if (!manager) return;
-
-      manager.setValue(blinkName, 1.0);
-      blinkClearId = setTimeout(() => {
-        manager.setValue(blinkName, 0);
-        scheduleNext();
-      }, 180);
-    }, delay);
-  };
-
-  scheduleNext();
-
-  // Subscribe to VRMA animation state changes — pause/resume blink
-  animStateUnsub = onAnimationStateChange((animPlaying) => {
-    if (animPlaying) {
-      // Pause: cancel pending blink, don't schedule new ones
-      if (blinkTimeoutId !== null) {
-        clearTimeout(blinkTimeoutId);
-        blinkTimeoutId = null;
-      }
-      if (blinkClearId !== null) {
-        clearTimeout(blinkClearId);
-        blinkClearId = null;
-      }
-      blinkPaused = true;
-    } else {
-      // Resume: start scheduling again
-      blinkPaused = false;
-      scheduleNext();
-    }
-  });
+  if (blinkAnim) {
+    const e = (now - blinkAnim.startTime) / 1000;
+    const total = BLINK_CLOSE_SEC + BLINK_HOLD_SEC + BLINK_OPEN_SEC;
+    let v: number;
+    if (e < BLINK_CLOSE_SEC) v = smoothstep(e / BLINK_CLOSE_SEC);
+    else if (e < BLINK_CLOSE_SEC + BLINK_HOLD_SEC) v = 1;
+    else if (e < total) v = smoothstep((total - e) / BLINK_OPEN_SEC);
+    else { v = 0; blinkAnim = null; nextBlinkAt = now + 3000 + Math.random() * 2000; }
+    manager.setValue(blinkName, v);
+  } else if (now >= nextBlinkAt) {
+    blinkAnim = { startTime: now };
+  }
 }
 
-/** Stop the auto-blink timer and unsubscribe from animation state. */
-export function stopAutoBlink(): void {
-  if (blinkTimeoutId !== null) {
-    clearTimeout(blinkTimeoutId);
-    blinkTimeoutId = null;
+/**
+ * Drive the whole face each frame: emotion envelope, closing_eyes envelope,
+ * wink one-shot, and natural auto-blink. Call from the render loop.
+ */
+export function updateFace(vrm: VRM): void {
+  const manager = vrm.expressionManager;
+  if (!manager) return;
+  const now = performance.now();
+
+  // ── Emotion envelope ───────────────────────────────────────────────────
+  let emoValue = 0;
+  let activeEmotion = "neutral";
+  if (expressionEnvelope) {
+    const e = (now - expressionEnvelope.startTime) / 1000;
+    emoValue = envelopeValue(e, expressionEnvelope.duration);
+    activeEmotion = expressionEnvelope.emotion;
+    if (e > expressionEnvelope.duration) expressionEnvelope = null;
   }
-  if (blinkClearId !== null) {
-    clearTimeout(blinkClearId);
-    blinkClearId = null;
+  if (activeEmotion !== lastAppliedEmotion) {
+    // Clear other emotion expressions on switch (eyes/lip-sync untouched).
+    for (const name of availableExpressions) {
+      if (
+        name !== lipSyncName && name !== blinkName && name !== blinkLName &&
+        name !== blinkRName && name !== resolvedMap[activeEmotion]
+      ) {
+        manager.setValue(name, 0);
+      }
+    }
+    lastAppliedEmotion = activeEmotion;
   }
-  if (animStateUnsub) {
-    animStateUnsub();
-    animStateUnsub = null;
+  const emoName = resolvedMap[activeEmotion];
+  if (emoName) manager.setValue(emoName, emoValue);
+
+  // ── closing_eyes (blink) ───────────────────────────────────────────────
+  if (closingEyesEnvelope) {
+    const e = (now - closingEyesEnvelope.startTime) / 1000;
+    const v = envelopeValue(e, closingEyesEnvelope.duration);
+    if (blinkName) manager.setValue(blinkName, v);
+    if (e > closingEyesEnvelope.duration) closingEyesEnvelope = null;
   }
-  blinkPaused = false;
+
+  // ── wink one-shot (left eye) ───────────────────────────────────────────
+  if (winkOneShot) {
+    const e = (now - winkOneShot.startTime) / 1000;
+    if (e >= WINK_DURATION_SEC) {
+      if (blinkLName) manager.setValue(blinkLName, 0);
+      winkOneShot = null;
+    } else if (blinkLName) {
+      const half = WINK_DURATION_SEC / 2;
+      const v = e < half ? smoothstep(e / half) : smoothstep((WINK_DURATION_SEC - e) / half);
+      manager.setValue(blinkLName, v);
+    }
+  }
+
+  // ── Natural auto-blink ─────────────────────────────────────────────────
+  naturalBlinkValue(vrm);
 }
