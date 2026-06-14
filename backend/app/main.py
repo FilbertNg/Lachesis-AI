@@ -68,17 +68,40 @@ async def lifespan(app: FastAPI):
     init_db()
     purge_removed_user_info_fields()
 
-    # Preload TTS engine and warm up style cache (eliminates 658ms first-call overhead)
+    # ── Preload TTS engine ────────────────────────────────────────────────────
+    # 1) Fetch the style cache (eliminates a ~658ms first-call lookup).
+    # 2) Run ONE dummy synthesis. The first /voice call after a TTS container
+    #    (re)start is ~12s — Style-Bert-VITS2 lazily loads the model + inits the
+    #    CUDA context on first inference. Warming it here moves that off the
+    #    first chat message's critical path. The CUDA context is shared across
+    #    voice models, so a single synthesis warms all of them.
     tts = get_tts_engine()
     try:
-        import asyncio
         await tts._fetch_available_styles()
         logger.info("TTS style cache preloaded")
     except Exception as e:
         logger.warning("TTS style preload failed (non-fatal): %s", e)
+    try:
+        await tts.synthesize("こんにちは", emotion="neutral")
+        logger.info("TTS model warmed (dummy synthesis)")
+    except Exception as e:
+        logger.warning("TTS warmup synthesis failed (non-fatal): %s", e)
+
+    # ── Preload Langfuse tracing handler ──────────────────────────────────────
+    # Its cold init is ~4s (langfuse imports + Langfuse() construction +
+    # auth_check() network round-trip) and otherwise runs SYNCHRONOUSLY inside
+    # the first llm.astream() — freezing the event loop and stalling the filler
+    # TTS meant to mask first-token latency. Warming it here moves all of that
+    # to startup. No-op if Langfuse isn't configured.
+    try:
+        from app.observability import get_callbacks
+        get_callbacks()
+        logger.info("Langfuse handler preloaded")
+    except Exception as e:
+        logger.warning("Langfuse preload failed (non-fatal): %s", e)
 
     logger.info(
-        "Lachesis AI starting up — %d characters loaded, memory DB initialized, TTS preloaded",
+        "Lachesis AI starting up — %d characters loaded, memory DB initialized, TTS + Langfuse preloaded",
         len(CHARACTERS),
     )
     yield
