@@ -460,18 +460,20 @@ const BLINK_CLOSE_SEC = 0.12;
 const BLINK_HOLD_SEC = 0.04;
 const BLINK_OPEN_SEC = 0.18;
 
-/** Eased natural blink, called every frame. Skipped during VRMA / closing_eyes. */
+/** Eased natural blink, called every frame. Skipped during VRMA, closing_eyes,
+ *  and a wink one-shot (so the wink reads as a clean left-only blink). */
 function naturalBlinkValue(vrm: VRM): void {
   if (!blinkName) return;
   const manager = vrm.expressionManager;
   if (!manager) return;
-  const paused = blinkPaused || closingEyesEnvelope !== null;
+  const paused = blinkPaused || closingEyesEnvelope !== null || winkOneShot !== null;
   const now = performance.now();
 
   if (paused) {
     blinkAnim = null;
     if (nextBlinkAt < now) nextBlinkAt = now + 3000 + Math.random() * 2000;
-    // Don't fight closing_eyes; otherwise ensure eyes are open while paused.
+    // Don't fight closing_eyes (it drives blinkName). Otherwise keep both eyes
+    // open — during a wink this ensures only blinkLeft closes (clean left wink).
     if (!closingEyesEnvelope) manager.setValue(blinkName, 0);
     return;
   }
@@ -485,8 +487,14 @@ function naturalBlinkValue(vrm: VRM): void {
     else if (e < total) v = smoothstep((total - e) / BLINK_OPEN_SEC);
     else { v = 0; blinkAnim = null; nextBlinkAt = now + 3000 + Math.random() * 2000; }
     manager.setValue(blinkName, v);
-  } else if (now >= nextBlinkAt) {
-    blinkAnim = { startTime: now };
+  } else {
+    // Idle between blinks — force eyes fully open. Without this, closing_eyes
+    // leaves blinkName pinned high after it clears/expires, so later sentences
+    // wrongly look like their eyes are still shut (the "closing_eyes leak").
+    manager.setValue(blinkName, 0);
+    if (now >= nextBlinkAt) {
+      blinkAnim = { startTime: now };
+    }
   }
 }
 
