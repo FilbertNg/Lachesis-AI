@@ -1,6 +1,8 @@
 import { useRef, useEffect, useCallback, useState } from "react";
 import type { CharacterInfo, SentenceMessage, ServerMessage, ConversationInfo, ChatMessage, VRMPaletteMessage } from "../types";
 import type { VRMExpressionInfo } from "../lib/vrm";
+import { setVisemeTimeline } from "../lib/vrm";
+import { buildVisemeTimeline } from "../lib/viseme";
 
 const backendPort = import.meta.env.VITE_BACKEND_PORT || "8000";
 const WS_URL = `ws://localhost:${backendPort}/ws`;
@@ -90,6 +92,10 @@ export interface UseWebSocketReturn {
   winkFireKey: number;
   /** Current sentence's JP text, set when audio starts playing (for viseme lip sync). */
   currentJapaneseText: string | null;
+  /** Active sentence envelope (emotion + action + start + duration), built FRESH from the playing sentence's meta when its TTS starts. */
+  activeSentence: { emotion: string; action: string | null; startTime: number; duration: number } | null;
+  /** Called by AudioPlayer when a chunk starts playing — builds the per-sentence envelope from fresh meta (avoids the stale-state off-by-one). */
+  onPlaybackStart: (sequence: number, duration: number) => void;
 }
 
 export function useWebSocket(url: string = WS_URL, initialCharacterId?: string): UseWebSocketReturn {
@@ -124,6 +130,12 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
   const [currentJapaneseText, setCurrentJapaneseText] = useState<string | null>(null);
   const [currentAction, setCurrentAction] = useState<string | null>(null);
   const [winkFireKey, setWinkFireKey] = useState(0);
+
+  // Active sentence expression envelope — built fresh from sentenceMetaRef when each
+  // chunk starts playing. We CANNOT use currentEmotion/currentAction state here: those
+  // are set by onChunkStart earlier in the SAME AudioPlayer.playNext() run, and React
+  // hasn't committed them into this closure yet, so they'd be one chunk stale.
+  const [activeSentence, setActiveSentence] = useState<{ emotion: string; action: string | null; startTime: number; duration: number } | null>(null);
 
   // Conversation state
   const [conversations, setConversations] = useState<ConversationInfo[]>([]);
@@ -253,7 +265,10 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
           setCurrentWink(null);
           setCurrentAction(null);
           setCurrentPlayingSequence(null);
-          sentenceMetaRef.current.clear();
+          // Do NOT clear sentenceMetaRef here — the AudioPlayer may still be draining
+          // queued audio after `done`, and late-playing chunks look up their emotion/
+          // action from this map (clearing here makes them fall back to "neutral").
+          // It is cleared on the next sendText() instead.
           fetchConversations();
           break;
 
@@ -409,6 +424,27 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     );
   }, []);
 
+  /**
+   * Called by AudioPlayer when a chunk actually starts playing. Builds the per-sentence
+   * expression envelope from FRESH meta looked up by sequence (sentenceMetaRef is a ref —
+   * always current), NOT from currentEmotion/currentAction state, which would be stale
+   * here: onChunkStart's setState for this same chunk hasn't committed into this closure.
+   */
+  const onPlaybackStart = useCallback((sequence: number, duration: number) => {
+    if (duration <= 0) return;
+    const meta = sentenceMetaRef.current.get(sequence);
+    setActiveSentence({
+      emotion: meta?.emotion ?? "neutral",
+      action: meta?.action ?? null,
+      startTime: performance.now(),
+      duration,
+    });
+    if (meta?.japanese) {
+      const timeline = buildVisemeTimeline(meta.japanese, duration);
+      if (timeline) setVisemeTimeline(timeline.keyframes);
+    }
+  }, []);
+
   const send = useCallback((data: object) => {
     wsRef.current?.send(JSON.stringify(data));
   }, []);
@@ -513,6 +549,8 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     deleteConversation,
     resetSession,
     onChunkStart,
+    onPlaybackStart,
+    activeSentence,
     currentPlayingSequence,
     sendVRMPalette,
     emotionPalette,

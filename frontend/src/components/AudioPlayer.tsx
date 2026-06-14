@@ -21,8 +21,8 @@ interface AudioPlayerProps {
   onAmplitude?: (amplitude: number) => void;
   /** Callback fired when a chunk starts playing, with the backend sequence number. */
   onChunkStart?: (sequence: number) => void;
-  /** Callback fired when audio actually starts playing, with the decoded duration in seconds. */
-  onPlaybackStart?: (duration: number) => void;
+  /** Callback fired when audio actually starts playing, with the sequence number + decoded duration in seconds. */
+  onPlaybackStart?: (sequence: number, duration: number) => void;
   /** Callback fired when all chunks have finished playing. */
   onQueueEmpty?: () => void;
 }
@@ -134,8 +134,8 @@ export function AudioPlayer({ audioChunk, audioSequence, onAmplitude, onChunkSta
       source.buffer = audioBuffer;
       source.connect(analyserRef.current!);
 
-      // Notify that audio is actually playing (for viseme timeline activation)
-      onPlaybackStart?.(audioBuffer.duration);
+      // Notify that audio is actually playing (for viseme timeline activation + expression envelope)
+      onPlaybackStart?.(sequence, audioBuffer.duration);
 
       // Wait for playback to finish, then play next
       await new Promise<void>((resolve) => {

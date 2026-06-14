@@ -14,8 +14,6 @@ import { TextInput } from "../components/TextInput";
 import { ChatBox } from "../components/ChatBox";
 import { AudioPlayer } from "../components/AudioPlayer";
 import { VRMCanvas } from "../components/VRMCanvas";
-import { buildVisemeTimeline } from "../lib/viseme";
-import { setVisemeTimeline } from "../lib/vrm";
 import { ConversationSidebar } from "../components/ConversationSidebar";
 import { AvatarSubtitleBar } from "../components/AvatarSubtitleBar";
 import { VoiceDisplayPanel } from "../components/VoiceDisplayPanel";
@@ -42,7 +40,6 @@ export function ChatPage() {
     isConnected,
     isStreaming,
     sendText,
-    currentEmotion,
     currentAnimation,
     audioChunk,
     audioSequence,
@@ -60,9 +57,9 @@ export function ChatPage() {
     sendVRMPalette,
     emotionPalette,
     hasWink,
-    currentAction,
     winkFireKey,
-    currentJapaneseText,
+    activeSentence,
+    onPlaybackStart,
   } = useWebSocket(undefined, initialCharacterId);
 
   // Sidebar toggle state
@@ -71,28 +68,8 @@ export function ChatPage() {
   // Amplitude for lip sync (used by VRM)
   const [amplitude, setAmplitude] = useState(0);
 
-  // Active sentence expression envelope (built when each TTS chunk starts playing)
-  const [activeSentence, setActiveSentence] = useState<{ emotion: string; action: string | null; startTime: number; duration: number } | null>(null);
   // Increments each time TTS finishes → VRMCanvas resets mouth + envelopes
   const [ttsDoneKey, setTtsDoneKey] = useState(0);
-
-  // Expression envelope + viseme lip sync: built when each TTS chunk starts playing
-  const handlePlaybackStart = useCallback((duration: number) => {
-    if (duration > 0) {
-      setActiveSentence({
-        emotion: currentEmotion,
-        action: currentAction,
-        startTime: performance.now(),
-        duration,
-      });
-    }
-    if (currentJapaneseText && duration > 0) {
-      const timeline = buildVisemeTimeline(currentJapaneseText, duration);
-      if (timeline) {
-        setVisemeTimeline(timeline.keyframes);
-      }
-    }
-  }, [currentEmotion, currentAction, currentJapaneseText]);
 
   // TTS audio queue drained → bump the done key so VRMCanvas resets the face
   const handleQueueEmpty = useCallback(() => {
@@ -290,7 +267,7 @@ export function ChatPage() {
         <div className="split-layout">
           {/* Left: VRM avatar */}
           <div className="avatar-panel" style={{ width: avatarWidth, position: "relative" }}>
-            <AudioPlayer audioChunk={audioChunk} audioSequence={audioSequence} onAmplitude={setAmplitude} onChunkStart={onChunkStart} onPlaybackStart={handlePlaybackStart} onQueueEmpty={handleQueueEmpty} />
+            <AudioPlayer audioChunk={audioChunk} audioSequence={audioSequence} onAmplitude={setAmplitude} onChunkStart={onChunkStart} onPlaybackStart={onPlaybackStart} onQueueEmpty={handleQueueEmpty} />
             <VRMCanvas
               modelUrl={modelUrl}
               amplitude={amplitude}
