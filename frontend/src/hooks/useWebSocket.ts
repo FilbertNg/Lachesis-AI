@@ -96,6 +96,8 @@ export interface UseWebSocketReturn {
   activeSentence: { emotion: string; action: string | null; startTime: number; duration: number } | null;
   /** Called by AudioPlayer when a chunk starts playing — builds the per-sentence envelope from fresh meta (avoids the stale-state off-by-one). */
   onPlaybackStart: (sequence: number, duration: number) => void;
+  /** Called by AudioPlayer when the TTS queue drains (the LAST chunk finished playing). Clears currentPlayingSequence so the avatar subtitle starts its hold+fade (~3s after the last TTS). */
+  onQueueEmpty: () => void;
 }
 
 export function useWebSocket(url: string = WS_URL, initialCharacterId?: string): UseWebSocketReturn {
@@ -445,6 +447,18 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     }
   }, []);
 
+  /**
+   * Called by AudioPlayer when the TTS queue is fully drained — i.e. the LAST
+   * chunk of the response has finished playing. This (NOT the `done` stream-end
+   * message) is the authoritative "TTS finished" signal, because audio can still
+   * be draining after `done` arrives. Clearing currentPlayingSequence here makes
+   * currentSubtitle → null, which triggers AvatarSubtitleBar's hold (2.7s) +
+   * fade-out (0.5s) so the subtitle is gone ~3s after the last TTS audio.
+   */
+  const onQueueEmpty = useCallback(() => {
+    setCurrentPlayingSequence(null);
+  }, []);
+
   const send = useCallback((data: object) => {
     wsRef.current?.send(JSON.stringify(data));
   }, []);
@@ -550,6 +564,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     resetSession,
     onChunkStart,
     onPlaybackStart,
+    onQueueEmpty,
     activeSentence,
     currentPlayingSequence,
     sendVRMPalette,

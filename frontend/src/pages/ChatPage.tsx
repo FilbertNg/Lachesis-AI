@@ -60,6 +60,7 @@ export function ChatPage() {
     winkFireKey,
     activeSentence,
     onPlaybackStart,
+    onQueueEmpty,
   } = useWebSocket(undefined, initialCharacterId);
 
   // Sidebar toggle state
@@ -71,10 +72,13 @@ export function ChatPage() {
   // Increments each time TTS finishes → VRMCanvas resets mouth + envelopes
   const [ttsDoneKey, setTtsDoneKey] = useState(0);
 
-  // TTS audio queue drained → bump the done key so VRMCanvas resets the face
+  // TTS audio queue drained → bump the done key so VRMCanvas resets the face,
+  // AND clear currentPlayingSequence so the avatar subtitle starts its ~3s
+  // hold+fade-out (the queue draining = the LAST TTS chunk finished playing).
   const handleQueueEmpty = useCallback(() => {
+    onQueueEmpty();
     setTtsDoneKey((k) => k + 1);
-  }, []);
+  }, [onQueueEmpty]);
 
   // VRM model URL — synced from active character, can be overridden by ModelSelector
   const [modelUrl, setModelUrl] = useState<string>("");

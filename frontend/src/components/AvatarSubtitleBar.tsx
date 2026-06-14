@@ -52,11 +52,17 @@ export function AvatarSubtitleBar({ currentText, settings, onToggleVisibility }:
   const showJp = settings.languageMode === "jp" || settings.languageMode === "both";
   const showEn = settings.languageMode === "en" || settings.languageMode === "both";
 
+  // Font sizes driven directly by the slider. Applied to the <p> elements
+  // (NOT the parent) because .subtitle-jp/.subtitle-en previously had hardcoded
+  // CSS font-size that overrode any inherited parent value → slider did nothing.
+  // EN stays slightly smaller than JP to preserve the primary/secondary hierarchy.
+  const jpSize = `${settings.fontSize}px`;
+  const enSize = `${Math.round(settings.fontSize * 0.85)}px`;
+
   return (
     <div
       className="avatar-subtitle-bar"
       style={{
-        fontSize: `${settings.fontSize}px`,
         opacity: isFading ? 0 : 1,
         transition: "opacity 0.5s ease",
       }}
@@ -70,10 +76,10 @@ export function AvatarSubtitleBar({ currentText, settings, onToggleVisibility }:
       </button>
       <div className="subtitle-text">
         {showJp && visibleText.japanese && (
-          <p className="subtitle-jp">{visibleText.japanese}</p>
+          <p className="subtitle-jp" style={{ fontSize: jpSize }}>{visibleText.japanese}</p>
         )}
         {showEn && visibleText.english && (
-          <p className="subtitle-en">{visibleText.english}</p>
+          <p className="subtitle-en" style={{ fontSize: enSize }}>{visibleText.english}</p>
         )}
       </div>
     </div>
