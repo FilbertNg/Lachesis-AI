@@ -207,7 +207,7 @@ Lachesis_AI/
 │   │   ├── components/
 │   │   │   ├── VRMCanvas.tsx             # VRM 3D avatar renderer (Three.js)
 │   │   │   ├── ModelSelector.tsx         # VRM model browser/switcher
-│   │   │   ├── SubtitleOverlay.tsx       # JP + EN subtitle display
+│   │   │   ├── AvatarSubtitleBar.tsx    # TTS-synced JP + EN subtitle bar over the avatar
 │   │   │   ├── AudioPlayer.tsx           # TTS audio playback
 │   │   │   └── TextInput.tsx             # Text chat fallback
 │   │   ├── hooks/
