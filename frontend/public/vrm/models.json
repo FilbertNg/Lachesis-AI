@@ -5,5 +5,19 @@
     "characters": [
       "carlotta"
     ]
+  },
+  {
+    "file": "sparkle.vrm",
+    "name": "Sparkle",
+    "characters": [
+      "sparkle"
+    ]
+  },
+  {
+    "file": "mornye.vrm",
+    "name": "Mornye",
+    "characters": [
+      "mornye"
+    ]
   }
 ]
