@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.websocket import SessionState, handle_audio_chat, handle_text_chat
+from app.websocket import SessionState, handle_text_chat
 from app.characters import CHARACTERS, create_character, update_character
 from app.knowledge import store as knowledge_store
 from app.knowledge.pipeline import process_document
@@ -25,7 +25,6 @@ from app.memory import (
 )
 
 if TYPE_CHECKING:
-    from app.stt.whisper_engine import WhisperEngine
     from app.tts.bert_vits import TTSEngine
 
 load_dotenv()
@@ -41,26 +40,13 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
     stream=sys.stdout,
 )
-for _noisy in ("httpx", "httpcore", "urllib3", "multipart", "faster_whisper"):
+for _noisy in ("httpx", "httpcore", "urllib3", "multipart"):
     logging.getLogger(_noisy).setLevel(logging.WARNING)
 
 logger = logging.getLogger(__name__)
 
 # Lazy-loaded engines (loaded once on first use)
-_stt_engine: WhisperEngine | None = None
 _tts_engine: TTSEngine | None = None
-
-
-def get_stt_engine() -> WhisperEngine:
-    """Get or lazily initialize the Whisper STT engine."""
-    global _stt_engine
-    if _stt_engine is None:
-        from app.stt.whisper_engine import WhisperEngine
-
-        logger.info("Initializing Whisper STT engine (first audio request)...")
-        _stt_engine = WhisperEngine()
-        logger.info("Whisper STT engine ready")
-    return _stt_engine
 
 
 def get_tts_engine() -> TTSEngine:
@@ -97,10 +83,9 @@ async def lifespan(app: FastAPI):
     )
     yield
     # Shutdown
-    global _stt_engine, _tts_engine
+    global _tts_engine
     if _tts_engine is not None:
         await _tts_engine.close()
-    _stt_engine = None
     _tts_engine = None
     shutdown_db()
     logger.info("Lachesis AI shut down — memory DB closed")
@@ -869,14 +854,6 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 tts = get_tts_engine()
                 use_agent = data.get("agent", False)
                 await handle_text_chat(websocket, data["text"], session, tts_engine=tts, use_agent=use_agent)
-
-            elif msg_type == "audio":
-                audio_size = len(data.get("data", ""))
-                logger.info("Audio message [%s]: %d chars base64", session.character.id, audio_size)
-                stt = get_stt_engine()
-                tts = get_tts_engine()
-                use_agent = data.get("agent", False)
-                await handle_audio_chat(websocket, data["data"], session, stt, tts_engine=tts, use_agent=use_agent)
 
             elif msg_type == "switch_character":
                 character_id = data.get("character_id", "")

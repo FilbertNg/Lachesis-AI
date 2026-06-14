@@ -9,12 +9,6 @@ export interface TextMessage {
   agent?: boolean;
 }
 
-export interface AudioMessage {
-  type: "audio";
-  data: string; // base64-encoded audio chunk
-  sampleRate: number;
-}
-
 export interface SwitchCharacterMessage {
   type: "switch_character";
   character_id: string;
@@ -51,7 +45,6 @@ export interface VRMPaletteMessage {
 
 export type ClientMessage =
   | TextMessage
-  | AudioMessage
   | SwitchCharacterMessage
   | GetCharactersMessage
   | ClearHistoryMessage
@@ -104,11 +97,6 @@ export interface EmotionMessage {
 export interface AudioChunkMessage {
   type: "audio";
   data: string; // base64-encoded WAV
-}
-
-export interface TranscriptionMessage {
-  type: "transcription";
-  text: string;
 }
 
 export interface DoneMessage {
@@ -223,7 +211,6 @@ export type ServerMessage =
   | SentenceMessage
   | EmotionMessage
   | AudioChunkMessage
-  | TranscriptionMessage
   | DoneMessage
   | RawTextMessage
   | ErrorMessage

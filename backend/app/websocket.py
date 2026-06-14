@@ -9,7 +9,6 @@ Each WebSocket connection maintains per-session state:
 from __future__ import annotations
 
 import asyncio
-import base64
 import hashlib
 import logging
 import uuid
@@ -40,7 +39,6 @@ from app.conversation.fillers import build_bridge_instruction, pick_filler
 from app.timing import Timer
 
 if TYPE_CHECKING:
-    from app.stt.whisper_engine import WhisperEngine
     from app.tts.bert_vits import TTSEngine
 
 logger = logging.getLogger(__name__)
@@ -446,43 +444,3 @@ async def _handle_agent_mode(
             yield text
 
     return await _stream_line_buffer(_agent_content_iter(), websocket, router, timer=timer)
-
-
-async def handle_audio_chat(
-    websocket: WebSocket,
-    audio_data_b64: str,
-    session: SessionState,
-    stt_engine: WhisperEngine,
-    tts_engine: TTSEngine | None = None,
-    use_agent: bool = False,
-) -> None:
-    """Handle an audio chat message: decode → STT → LLM/agent → stream sentences."""
-    try:
-        # Lazy-create conversation record on first audio chat
-        await _ensure_conversation(websocket, session)
-
-        # Decode base64 audio
-        audio_bytes = base64.b64decode(audio_data_b64)
-        logger.info("Audio chat request: %d bytes received", len(audio_bytes))
-
-        # Transcribe
-        text = stt_engine.transcribe_bytes(audio_bytes)
-        logger.info("STT transcription result: '%s'", text)
-
-        if not text.strip():
-            logger.warning("STT returned empty text — no speech detected")
-            await websocket.send_json({
-                "type": "error",
-                "message": "Could not transcribe audio — no speech detected.",
-            })
-            return
-
-        # Send transcription to client so they can see what was heard
-        await websocket.send_json({"type": "transcription", "text": text})
-
-        # Feed transcription to LLM/agent pipeline (with TTS)
-        await handle_text_chat(websocket, text, session, tts_engine=tts_engine, use_agent=use_agent)
-
-    except Exception as e:
-        logger.error("Error in audio chat handler: %s", e, exc_info=True)
-        await websocket.send_json({"type": "error", "message": str(e)})

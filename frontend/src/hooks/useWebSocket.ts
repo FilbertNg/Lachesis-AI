@@ -41,8 +41,6 @@ export interface UseWebSocketReturn {
   currentEmotion: string;
   /** Current animation ID from the latest message (null if none). */
   currentAnimation: string | null;
-  /** Latest STT transcription text. */
-  lastTranscription: string | null;
   /** Latest audio chunk (base64 WAV) for AudioPlayer. */
   audioChunk: string | null;
   /** Sequence number of the latest audio chunk. */
@@ -103,7 +101,6 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
   const [isStreaming, setIsStreaming] = useState(false);
   const [currentEmotion, setCurrentEmotion] = useState("neutral");
   const [currentAnimation, setCurrentAnimation] = useState<string | null>(null);
-  const [lastTranscription, setLastTranscription] = useState<string | null>(null);
   const [audioChunk, setAudioChunk] = useState<string | null>(null);
   const [audioSequence, setAudioSequence] = useState<number>(0);
   const [activeCharacter, setActiveCharacter] = useState<CharacterInfo | null>(null);
@@ -226,10 +223,6 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
 
         case "emotion":
           // Don't set emotion immediately — wait for audio sync
-          break;
-
-        case "transcription":
-          setLastTranscription(data.text);
           break;
 
         case "audio":
@@ -378,7 +371,6 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     sentenceCountRef.current = 0;
     setCurrentEmotion("neutral");
     setCurrentAnimation(null);
-    setLastTranscription(null);
     setAudioChunk(null);
     setCurrentPlayingSequence(null);
     setCurrentAction(null);
@@ -506,7 +498,6 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     send,
     currentEmotion,
     currentAnimation,
-    lastTranscription,
     audioChunk,
     audioSequence,
     activeCharacter,
