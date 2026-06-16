@@ -2,110 +2,104 @@
 
 # Lachesis AI
 
-**Real-time AI companion with Japanese voice, VRM 3D avatar animation, and per-sentence emotion expressions.**
+**Real-time AI companion with Japanese voice, a VRM 3D avatar, per-sentence emotion expressions, and persistent memory.**
 
 [![Python](https://img.shields.io/badge/Python-3.13-blue?logo=python&logoColor=white)](https://www.python.org/)
 [![React](https://img.shields.io/badge/React-19-61dafb?logo=react&logoColor=white)](https://react.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-6-3178c6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.136-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/TTS-Docker-2496ed?logo=docker&logoColor=white)](https://www.docker.com/)
-[![License](https://img.shields.io/badge/License-MIT-green)](LICENSE)
 
 </div>
 
 ---
 
-<!-- TODO: Add demo GIF or screenshot here when available -->
-<!--
-## Demo
-
-![Lachesis AI Demo](docs/demo.gif)
--->
-
 ## Features
 
-- **Multilingual Voice Input** — Speak via browser's Web Speech API; live transcript appears in chat box for review before sending
-- **Character-Driven Responses** — Roleplay-focused LLM with per-sentence emotion tags, powered by free cloud APIs (OpenRouter, Groq, Gemini) with automatic fallback chain
-- **Japanese Voice Synthesis** — Anime-style TTS via Style-Bert-VITS2 JP Extra running in Docker with GPU passthrough
-- **Live2D Avatar** — Real-time animated 3D VRM avatar with emotion-driven expressions, lip sync, idle animation, and switchable models from the VRoid community via `@pixiv/three-vrm`
-- **Dual Subtitles** — Synchronized Japanese + English subtitles, streamed sentence-by-sentence alongside audio
-- **Model Switching** — Each character has a unique VRM model. Browse and switch models from the frontend, set defaults per character.
-- **Agent Tools** — Spotify playback control and Google Search via LangGraph agent (extensible)
+- **7 Selectable Characters** — Distinct personas (Yuki, Hana, Ren, Herta, Carlotta, Mornye, Sparkle), each with its own personality, voice, VRM model, and color. Switch mid-session or build your own from the UI.
+- **Multilingual Voice Input** — Speak via the browser's Web Speech API; the live transcript is appended to the chat box for review before sending. (STT is fully browser-side — no server GPU needed.)
+- **Character-Driven Streaming Responses** — The LLM streams one sentence per line with an emotion tag, Japanese text, and an English translation. Free cloud APIs (Gemini / Groq / OpenRouter) with automatic fallback to local Ollama.
+- **Japanese Voice Synthesis** — Anime-style TTS via Style-Bert-VITS2 JP Extra in Docker (GPU). Pacing is **emotion-modulated** — happy/angry/sad sentences are re-paced automatically.
+- **VRM 3D Avatar** — `@pixiv/three-vrm` + Three.js. Per-sentence **expression envelope** (fade-in/hold/fade-out synced to TTS), **viseme lip sync** (A/I/U/E/O), eased auto-blink, LLM-triggered **wink / closing_eyes** actions, full-body **VRMA gesture animations**, and switchable models.
+- **Dual Subtitles** — Synchronized JP + EN subtitles streamed sentence-by-sentence alongside audio (language, font size, and visibility are configurable).
+- **Persistent Memory** — A 4-layer SQLite memory system: recent messages, session summaries, semantic facts, and emotional episodic memories — carried across sessions.
+- **Document Knowledge / RAG** — Upload PDF/DOCX/TXT/MD per conversation; retrieved via summary, full-context stuffing, or semantic RAG (Gemini embeddings).
+- **User Profile** — Tell the character about yourself (nickname, pronouns, background, interests, goals); global defaults with per-conversation overrides.
+- **Observability** — Langfuse tracing for every LLM/TTS turn.
 
 ## Architecture
 
 ```
-┌──────────────────────── BROWSER (React + Vite + TypeScript) ────────────────────────┐
-│                                                                                     │
-│  🎤 Microphone ──► Web Speech API ──► Live transcript in chat box ──► User sends     │
-│                                                                                     |
-│  🎭 VRM 3D Avatar (@pixiv/three-vrm + Three.js)                                    │
-│       ▲                                                                             |
-│       ├── Lip Sync (audio amplitude → mouth expression)                             |
-│       ├── Expression transitions (emotion tags per sentence)                        |
-│       ├── Idle animation (breathing, sway, auto-blink)                             |
-│       └── Model switching (per-character, community VRM models)                    |
-│                                                                                     |
-│  📝 Subtitle overlay (JP + EN, per-sentence sync with audio)                        |
-│  🔊 Audio Playback (Web Audio API, queued sentence-by-sentence)                     │
-│                                                                                     │
-└───────────────────────────────┬─────────────────────────────────────────────────────┘
-                                │ WebSocket (bidirectional, real-time)
-┌───────────────────────────────▼────────────────────────────────────────────────────────┐
-│                     PYTHON BACKEND (FastAPI)                                             │
-│                                                                                         │
-│  ┌──────────────┐                                                                       │
-│  │ faster-      │                                                                       │
-│  │ whisper      │─┐                                                                     │
-│  │ (STT, local) │ │   ┌────────────────────────────────────────┐                       │
-│  └──────────────┘ └──►│          LLM Pipeline                 │                       │
-│                       │                                        │                       │
-│                       │  Cloud API (OpenRouter/Groq/Gemini)     │                       │
-│                       │  streams sentence-by-sentence           │                       │
-│                       │  with emotion tags + JP/EN text         │                       │
-│                       │                                        │                       │
-│                       │  LangChain orchestrates the flow        │                       │
-│                       │  (LangGraph agent tools)                │                       │
-│                       └──────────┬─────────────────────────────┘                       │
-│                                  │                                                      │
-│                    ┌─────────────▼──────────────┐                                       │
-│                    │   Sentence Router (async)   │                                       │
-│                    │                             │                                       │
-│                    │  For each streamed sentence: │                                       │
-│                    │  ├─► Emotion → WebSocket     │──► VRM expression                    │
-│                    │  ├─► JP text → subtitle      │──► JP subtitle                       │
-│                    │  ├─► EN text → subtitle      │──► EN subtitle                       │
-│                    │  └─► JP text → TTS queue     │                                       │
-│                    └─────────────┬──────────────┘                                       │
-│                                  │                                                      │
-│                    ┌─────────────▼──────────────┐                                       │
-│                    │  Style-Bert-VITS2 JP Extra   │                                       │
-│                    │  (Japanese TTS, Docker GPU)  │                                       │
-│                    │                              │                                       │
-│                    │  Growing context buffer:      │                                       │
-│                    │  Sentence N uses all text     │                                       │
-│                    │  from sentence 1..N as context│                                       │
-│                    └─────────────┬──────────────┘                                       │
-│                                  │                                                      │
-│                           Audio chunks → WebSocket → Browser playback                   │
-└─────────────────────────────────────────────────────────────────────────────────────────┘
+┌────────────────────────── BROWSER (React 19 + Vite + TS) ──────────────────────────┐
+│                                                                                    │
+│  Character Select (/) ──► /chat?character=id                                       │
+│                                                                                    │
+│  🎤 Mic ──► Web Speech API ──► live transcript appended to chat box ──► send       │
+│                                                                                    │
+│  🎭 VRM 3D Avatar (@pixiv/three-vrm + three-vrm-animation)                        │
+│       ├── Expression envelope  (emotion + closing_eyes, fade-synced to TTS)        │
+│       ├── Viseme lip sync      (kana → A/I/U/E/O, zero-latency)                    │
+│       ├── Auto-blink / wink    (frame-driven + eased)                              │
+│       ├── VRMA gestures        (retargeted per model, LLM-triggered)              │
+│       └── Model switching      (per-character, manifest-driven)                    │
+│                                                                                    │
+│  📝 Subtitle bar (JP + EN, per-sentence sync)      🔊 Audio queue (Web Audio API)  │
+└──────────────────────────────────────┬─────────────────────────────────────────────┘
+                                       │ WebSocket
+┌──────────────────────────────────────▼─────────────────────────────────────────────┐
+│                          PYTHON BACKEND (FastAPI)                                    │
+│                                                                                      │
+│   SessionState ──► assemble_system_prompt()                                          │
+│        │   ┌────────── stable prefix (cache-friendly) ──────────┐                    │
+│        │   │  character + voice + user_info + knowledge        │                    │
+│        │   ├────────── dynamic (per-turn) ─────────────────────┤                    │
+│        │   │  memory (4-layer) + rag retrieval                 │                    │
+│        │   └────────────────────────────────────────────────────┘                    │
+│        ▼                                                                            │
+│   ┌─────────────── LLM stream (Gemini → Groq → OpenRouter → Ollama) ───────────┐    │
+│   │  EMO:happy|ACTION:wink|ANIM:greeting|JP:…|EN:…   (one sentence per line)  │    │
+│   └───────────────────────────────────┬────────────────────────────────────────┘    │
+│                                       │                                              │
+│                       Sentence Router (async, per line)                             │
+│        ├─ emotion  ─► WS ─► VRM expression envelope                                 │
+│        ├─ JP text  ─► subtitle + TTS queue                                          │
+│        ├─ EN text  ─► subtitle                                                      │
+│        ├─ action   ─► wink / closing_eyes                                           │
+│        └─ anim     ─► VRMA gesture                                                  │
+│                                       │                                              │
+│   ┌───────────────────────────────────▼───────────────────────────┐                 │
+│   │  SQLite (backend/data/lachesis.db)                            │  Langfuse trace │
+│   │   • memory (working / summary / semantic / episodic)          │ ◄────────────── │
+│   │   • documents / chunks / conversation_settings / user_info    │                 │
+│   └───────────────────────────────────────────────────────────────┘                 │
+└──────────────────────────────────────┬───────────────────────────────────────────────┘
+                                       │ HTTP /voice
+                        ┌──────────────▼───────────────┐
+                        │  Style-Bert-VITS2 JP Extra   │  (Docker, GPU)
+                        │  per-character voice model   │
+                        │  emotion → style mapping     │
+                        └──────────────┬───────────────┘
+                                       ▼
+                        Audio chunks → WebSocket → browser playback
 ```
 
 ## Tech Stack
 
 | Layer | Technology | Notes |
 |-------|-----------|-------|
-| **Frontend** | React 19 + Vite + TypeScript | Browser-based SPA |
-| **Live2D** | `@pixiv/three-vrm` (Three.js) | 3D VRM avatar with expressions, lip sync, model switching |
-| **Backend** | FastAPI + WebSocket | Async Python, real-time streaming |
-| **LLM** | LangChain → OpenRouter / Groq / Gemini | Free cloud APIs with fallback chain |
-| **Voice Input** | Web Speech API (browser-native) | Real-time live transcript in chat box |
-| **TTS** | Style-Bert-VITS2 JP Extra | **Docker** container with GPU passthrough |
-| **Agent** | LangChain + LangGraph | Spotify & Google Search tools |
-| **Observability** | Langfuse | LLM tracing & session analytics |
-| **Python Env** | `uv` | Fast package manager with lockfile |
+| **Frontend** | React 19 + Vite + TypeScript | Character-select SPA, modular CSS |
+| **VRM Avatar** | `@pixiv/three-vrm` + `three-vrm-animation` (Three.js) | Expressions, viseme lip sync, envelope, VRMA gestures, model switching |
+| **Backend** | FastAPI + WebSocket | Async Python, per-session state |
+| **LLM** | LangChain → Gemini / Groq / OpenRouter / Ollama | Streaming with provider fallback |
+| **Voice Input** | Web Speech API (browser-native) | Live transcript, EN/JP/ID |
+| **TTS** | Style-Bert-VITS2 JP Extra | Docker container with GPU passthrough |
+| **Memory** | SQLite | 4-layer (working / summary / semantic / episodic) |
+| **Knowledge / RAG** | Gemini `gemini-embedding-2-preview` | Upload docs → summary / full / rag |
+| **Agent** | LangChain + LangGraph | Spotify playback + Google Search tools |
+| **Observability** | Langfuse v4 | LLM/TTS tracing |
+| **Python Env** | `uv` | Lockfile-managed |
 
-**Cost: $0/month** — all services use free tiers or local open-source tools.
+**Running cost: $0/month** — all services use free tiers or local open-source tools.
 
 ## Quick Start
 
@@ -116,7 +110,7 @@
 - **uv** — [Install guide](https://docs.astral.sh/uv/getting-started/installation/)
 - **Docker** with NVIDIA Container Toolkit (for TTS GPU passthrough)
 - **NVIDIA GPU** with 8 GB+ VRAM (tested on RTX 4060)
-- API keys for at least one LLM provider (OpenRouter, Groq, or Gemini)
+- API key for at least one LLM provider (Gemini, Groq, or OpenRouter)
 
 ### 1. Clone & Configure
 
@@ -124,173 +118,138 @@
 git clone https://github.com/FilbertNg/Lachesis_AI.git
 cd Lachesis_AI
 
-# Copy environment template and add your API keys
 cp .env.example .env
-# Edit .env — at minimum set OPENROUTER_API_KEY or GROQ_API_KEY
+# Edit .env — set GOOGLE_API_KEY / GROQ_API_KEY / OPENROUTER_API_KEY and VITE_BACKEND_PORT
 ```
 
 ### 2. Start TTS Server (Docker)
 
 ```bash
-# Build and start the Style-Bert-VITS2 container (~14 min first build)
-docker compose up -d
-
-# Verify it's healthy
-docker compose ps
+docker compose up -d      # ~14 min first build; downloads ~2 GB of BERT + voice models
+docker compose ps         # verify healthy
 ```
 
-The TTS server exposes an API at `http://localhost:5000`. First build downloads ~2 GB of BERT + voice models (cached in a Docker volume for subsequent starts).
+The TTS server exposes its API at `http://localhost:5000` (`/models/info` for models). The OpenJTalk dictionary is baked into the image at build time, so it won't hit the partial-dict crash loop.
 
 ### 3. Start Backend
 
 ```bash
 cd backend
-
-# Install Python dependencies (uv handles venv automatically)
-uv sync
-
-# Start the FastAPI server
-uv run python -m app.main
+uv sync                   # uv manages the venv automatically
+uv run python -m app.main # starts FastAPI; warms Langfuse + TTS CUDA context in lifespan
 ```
 
 ### 4. Start Frontend
 
 ```bash
 cd frontend
-
-# Install Node.js dependencies
 npm install
-
-# Start the Vite dev server
-npm run dev
+npm run dev               # http://localhost:5173
 ```
-
-Open [http://localhost:5173](http://localhost:5173) in your browser.
 
 ## Project Structure
 
 ```
 Lachesis_AI/
-├── docs/
-│   ├── lachesis-ai-plan0.md              # Tech stack research & rationale
-│   ├── implementation_plan0.md           # Step-by-step implementation guide
-│   └── tts_docker_finding.md             # TTS Docker optimization notes
 ├── backend/
-│   ├── pyproject.toml                    # uv project config & dependencies
-│   ├── uv.lock                           # Deterministic dependency lockfile
+│   ├── pyproject.toml / uv.lock
 │   ├── app/
-│   │   ├── main.py                       # FastAPI entry point
-│   │   ├── websocket.py                  # WebSocket handler
-│   │   ├── llm/
-│   │   │   ├── provider.py               # LLM provider routing + fallback
-│   │   │   ├── prompt.py                 # System prompt (character + format)
-│   │   │   └── parser.py                 # EMO:...|JP:...|EN:... parser
-│   │   ├── stt/
-│   │   │   └── whisper_engine.py         # faster-whisper STT (local GPU)
-│   │   ├── tts/
-│   │   │   └── bert_vits.py              # TTS HTTP client (calls Docker API)
-│   │   ├── pipeline/
-│   │   │   └── sentence_router.py        # Dispatches sentences to TTS + WS
-│   │   └── agent/
-│   │       ├── graph.py                  # LangGraph agent workflow
-│   │       └── tools.py                  # Spotify & Google Search tools
-│   └── tests/
-├── tts-server/                           # Style-Bert-VITS2 (Docker container)
-│   ├── Dockerfile                        # CUDA + TTS inference image
-│   ├── requirements-tts.txt              # TTS-only dependencies
-│   ├── server_fastapi.py                 # TTS API server (port 5000)
-│   └── ...
+│   │   ├── main.py                  # FastAPI entry, endpoints, lifespan warmup
+│   │   ├── websocket.py             # WS handler + SessionState
+│   │   ├── context/assemble.py      # prompt assembler (stable/dynamic split)
+│   │   ├── llm/                     # prompt.py, provider.py, parser.py
+│   │   ├── tts/                     # bert_vits.py, emotion_modulation.py
+│   │   ├── pipeline/sentence_router.py
+│   │   ├── conversation/            # fillers, voice, settings
+│   │   ├── memory/                  # 4-layer memory + user_info (SQLite)
+│   │   ├── knowledge/               # extract/summarize/chunk/embed/retrieve/store
+│   │   ├── characters/*.json        # 7 character profiles
+│   │   ├── agent/                   # graph.py + tools.py (Spotify, Google Search)
+│   │   └── timing.py
+│   ├── data/lachesis.db             # SQLite (runtime, gitignored)
+│   └── tests/                       # pytest suite
+├── tts-server/                      # Style-Bert-VITS2 (Docker image source)
+│   ├── Dockerfile                   # CUDA + TTS + baked OpenJTalk dict
+│   └── server_fastapi.py            # TTS API (port 5000)
 ├── frontend/
-│   ├── package.json
-│   ├── vite.config.ts
 │   ├── src/
-│   │   ├── components/
-│   │   │   ├── VRMCanvas.tsx             # VRM 3D avatar renderer (Three.js)
-│   │   │   ├── ModelSelector.tsx         # VRM model browser/switcher
-│   │   │   ├── AvatarSubtitleBar.tsx    # TTS-synced JP + EN subtitle bar over the avatar
-│   │   │   ├── AudioPlayer.tsx           # TTS audio playback
-│   │   │   └── TextInput.tsx             # Text chat fallback
-│   │   ├── hooks/
-│   │   │   ├── useWebSocket.ts           # WebSocket connection
-│   │   │   ├── useModels.ts             # VRM model listing & switching
-│   │   │   └── useSpeechRecognition.ts   # Browser-native voice-to-text
-│   │   └── lib/
-│   │       ├── vrm.ts                    # VRM emotions, lip sync, idle animation
-│   │       └── sentenceParser.ts         # Frontend sentence parser
+│   │   ├── App.tsx, main.tsx
+│   │   ├── pages/                   # CharacterSelect, CharacterCreate, Chat
+│   │   ├── components/              # VRMCanvas, AudioPlayer, ChatBox, settings panels,
+│   │   │                            #   CharacterForm/, ConversationSidebar, ...
+│   │   ├── hooks/                   # useWebSocket, useModels, useDocuments, useUserInfo, ...
+│   │   ├── lib/                     # vrm.ts, vrmAnimation.ts, viseme.ts, sentenceParser.ts
+│   │   ├── styles/                  # modularized CSS
+│   │   └── types.ts
 │   └── public/
-│       └── vrm/                          # VRM model files (.vrm) + manifest
-├── docker-compose.yml                    # TTS service + GPU passthrough
-├── .env.example                          # Environment variable template
-└── CLAUDE.md                             # AI agent reference
+│       ├── vrm/models.json          # VRM manifest + .vrm files
+│       └── animation_vrma/          # .vrma gestures + animations.json manifest
+├── voice_models/                    # extra community voice models
+├── docker-compose.yml               # TTS service + GPU passthrough
+├── .env.example
+└── CLAUDE.md                        # AI agent reference
 ```
 
 ## Configuration
 
-All configuration is via environment variables in `.env` (copy from `.env.example`):
+All config is via environment variables in `.env` (copy from `.env.example`):
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `OPENROUTER_API_KEY` | One of LLM keys | OpenRouter API key (free tier: 20 RPM, 200 RPD per model) |
-| `GROQ_API_KEY` | One of LLM keys | Groq API key (free tier: ~14,400 RPD, fastest inference) |
-| `GOOGLE_API_KEY` | One of LLM keys | Google AI Studio API key for Gemini |
-| `SBV2_API_URL` | No | TTS server URL (default: `http://localhost:5000`) |
-| `SBV2_DEFAULT_MODEL` | No | Default TTS voice model (default: `jvnv-F1-jp`) |
-| `WHISPER_MODEL_SIZE` | No | Whisper model size (default: `medium`) |
-| `WHISPER_COMPUTE_TYPE` | No | Quantization type (default: `int8`) |
+| `VITE_BACKEND_PORT` | Yes | Backend port (read by both backend + frontend) |
+| `GOOGLE_API_KEY` | One of LLM keys | Gemini — also enables RAG embeddings (`gemini-embedding-2-preview`) |
+| `GROQ_API_KEY` | One of LLM keys | Groq (fast inference) |
+| `OPENROUTER_API_KEY` | One of LLM keys | OpenRouter |
+| `SBV2_API_URL` | No | TTS server URL (default `http://localhost:5000`) |
+| `SBV2_DEFAULT_MODEL` | No | Default TTS voice model (default `jvnv-F1-jp`) |
 | `OLLAMA_BASE_URL` | No | Ollama server for offline LLM fallback |
-| `LANGFUSE_SECRET_KEY` | No | Langfuse observability secret key |
-| `LANGFUSE_PUBLIC_KEY` | No | Langfuse observability public key |
-| `LANGFUSE_BASE_URL` | No | Langfuse server URL |
-| `SPOTIPY_CLIENT_ID` | No | Spotify API client ID (agent tools) |
-| `SPOTIPY_CLIENT_SECRET` | No | Spotify API client secret |
-| `GOOGLE_SEARCH_API_KEY` | No | Google Custom Search API key (agent tools) |
-| `GOOGLE_SEARCH_CX` | No | Google Custom Search engine ID |
+| `LANGFUSE_SECRET_KEY` / `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_BASE_URL` | No | Langfuse observability |
+| `SPOTIPY_CLIENT_ID` / `SPOTIPY_CLIENT_SECRET` | No | Spotify agent tools |
+| `GOOGLE_SEARCH_API_KEY` / `GOOGLE_SEARCH_CX` | No | Google Search agent tool |
+
+> `WHISPER_*` vars in `.env.example` are **deprecated/no-op** — speech recognition is now browser-side only.
 
 ## How It Works
 
 ### Streaming Sentence Protocol
 
-The core innovation is a **sentence-by-sentence streaming pipeline** that keeps latency low while maintaining TTS quality:
+The core of the pipeline is a **sentence-by-sentence streaming** format that keeps latency low while preserving TTS prosody:
 
-1. The LLM streams responses one sentence per line: `EMO:happy|JP:今日はいい天気ですね！|EN:The weather is nice today!`
+1. The LLM streams one sentence per line:
+   `EMO:happy|ACTION:wink|ANIM:greeting|JP:今日はいい天気ですね！|EN:The weather is nice today!`
 2. Each line is parsed immediately and dispatched in parallel:
-   - **Emotion tag** → changes the VRM avatar's facial expression
-   - **Japanese text** → displayed as subtitle + sent to TTS
-   - **English translation** → displayed as subtitle
-3. TTS uses a **growing context buffer** — sentence N includes all previous sentences as context, so prosody improves naturally while the first sentence plays instantly
+   - **`EMO:`** → VRM avatar facial expression (fades with a per-sentence envelope synced to TTS duration)
+   - **`ACTION:`** → `wink` (left eye) or `closing_eyes` (thinking pose)
+   - **`ANIM:`** → a full-body VRMA gesture (optional)
+   - **`JP:`** → subtitle + TTS queue
+   - **`EN:`** → subtitle
+3. Viseme lip-sync shapes are extracted from the JP text **before** the audio arrives (zero added latency); TTS paces itself from the per-character baseline plus emotion deltas.
 
 ### LLM Provider Fallback
 
-The system tries providers in order, automatically falling back on rate limits or errors:
+Providers are tried in order, falling back automatically on rate limits or errors:
 
-1. **OpenRouter** — GPT-OSS-120B (free, strong general-purpose)
-2. **Groq** — Qwen3 32B (fastest, 300-1000 tok/s)
-3. **Gemini** — 2.5 Flash (thinking mode)
-4. **Local** — Ollama Qwen3 8B (offline fallback, uses VRAM)
+1. **Gemini** — `gemini-3.1-flash-lite` (primary, fast, prefix-cache friendly)
+2. **Groq** — fast hosted inference
+3. **OpenRouter** — broad model access
+4. **Local** — Ollama (offline fallback, uses VRAM)
 
-## Implementation Status
+### Emotion Pipeline
 
-| Phase | Description | Status |
-|-------|------------|--------|
-| Session 1 | Backend foundation + text chat | ✅ Complete |
-| Session 2 | Frontend foundation + text chat UI | ✅ Complete |
-| Session 3 | Voice input (STT via faster-whisper) | ✅ Complete |
-| Session 4 | Voice output (TTS via Docker) | ✅ Complete |
-| Session 5 | Live2D avatar + emotions + lip sync | ✅ Complete |
-| Session 6 | Multi-provider routing + fallback | ✅ Complete |
-| Session 7 | Agent tools (Spotify, Google Search) | ✅ Complete |
-| Session 8 | VRM 3D avatar migration + model switching | ✅ Complete |
+1. The VRM model reports which facial expressions it supports (`buildExpressionMap`).
+2. The backend builds a dynamic LLM prompt listing only emotions the avatar can show.
+3. The LLM picks an emotion per sentence; the backend derives TTS pacing deltas (`emotion_modulation.json`).
+4. The frontend drives the expression through a 1s fade-in → hold → 1s fade-out envelope in the render loop — no timers, no added latency.
 
-See [`docs/implementation_plan0.md`](docs/implementation_plan0.md) for the detailed step-by-step plan and session notes.
+### Memory & Knowledge
 
-## License
-
-[MIT](LICENSE)
+- **Memory** (4-layer, SQLite): recent turns (working), LLM-generated session summaries, rule-extracted semantic facts, and keyword-triggered episodic moments. Facts are relevance-filtered before injection.
+- **Document knowledge**: upload a doc → extract → summarize → chunk + embed → store. Activate per conversation as `summary` (condensed stable prefix), `full` (budget-guarded context stuffing), or `rag` (multi-query cosine retrieval, 0.30 threshold).
 
 ## Acknowledgments
 
 - [Style-Bert-VITS2](https://github.com/litagin02/Style-Bert-VITS2) — Japanese TTS engine
 - [@pixiv/three-vrm](https://github.com/pixiv/three-vrm) — VRM avatar renderer for Three.js
-- [faster-whisper](https://github.com/SYSTRAN/faster-whisper) — Fast local speech recognition
-- [live2d-agent](https://github.com/realtime-ai/live2d-agent) — Reference architecture
-- [LLM-Live2D-Desktop-Assistant](https://github.com/ylxmf2005/LLM-Live2D-Desktop-Assitant) — Reference companion app
+- [three-vrm-animation](https://github.com/pixiv/three-vrm) — VRMA animation support
+- [LangChain](https://github.com/langchain-ai/langchain) / [LangGraph](https://github.com/langchain-ai/langgraph) — LLM orchestration
+- [Langfuse](https://github.com/langfuse/langfuse) — Observability
