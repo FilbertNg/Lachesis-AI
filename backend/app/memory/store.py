@@ -206,10 +206,37 @@ _STOPWORDS = {
 }
 
 
+# Shortest stem we will produce. Below this, stripping does more harm than
+# good ("as" -> "a"), so the word is left alone.
+_MIN_STEM_LEN = 3
+
+
+def _stem(word: str) -> str:
+    """Strip English plural / third-person -s so query and fact forms meet.
+
+    Deliberately minimal — only the -s family. The fact templates the
+    extractor produces are third-person ("Lives in X", "Likes X", "Plays X")
+    while users write first-person ("I live in", "I like"), and that single
+    mismatch was losing every such match. Suffixes like -ing and -ed are left
+    alone: stripping them turns "coding" into "cod", which would not have
+    matched "code" anyway.
+    """
+    if not word.endswith("s") or word.endswith("ss"):
+        return word
+    if word.endswith("ies") and len(word) - 3 + 1 >= _MIN_STEM_LEN:
+        return word[:-3] + "y"          # studies -> study
+    for suffix in ("ches", "shes", "sses", "xes", "zes"):
+        if word.endswith(suffix) and len(word) - 2 >= _MIN_STEM_LEN:
+            return word[:-2]            # boxes -> box
+    if len(word) - 1 >= _MIN_STEM_LEN:
+        return word[:-1]                # lives -> live, cats -> cat
+    return word
+
+
 def _content_words(text: str) -> set[str]:
-    """Lowercased whole words with function words and punctuation removed."""
+    """Lowercased content-word stems: function words and punctuation removed."""
     words = re.findall(r"\w+", text.lower())
-    return {w for w in words if w not in _STOPWORDS}
+    return {_stem(w) for w in words if w not in _STOPWORDS}
 
 
 def _bigrams(text: str) -> set[str]:

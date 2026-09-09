@@ -77,3 +77,55 @@ class TestPromptRendering:
         out = _format_facts([SemanticFact(category="skill", key_fact="Plays guitar")])
         assert "• Plays guitar" in out
         assert "said as" not in out
+
+
+class TestStemming:
+    """The fact templates are third-person ("Lives in X", "Likes X") but users
+    write first-person ("I live in", "I like"), so the two never matched."""
+
+    def test_stem_collapses_third_person_s(self):
+        from app.memory.store import _stem
+
+        assert _stem("lives") == _stem("live")
+        assert _stem("likes") == _stem("like")
+        assert _stem("plays") == _stem("play")
+        assert _stem("works") == _stem("work")
+
+    def test_stem_collapses_plurals(self):
+        from app.memory.store import _stem
+
+        assert _stem("cats") == _stem("cat")
+        assert _stem("studies") == _stem("study")
+
+    def test_stem_leaves_double_s_alone(self):
+        from app.memory.store import _stem
+
+        assert _stem("class") == "class"
+        assert _stem("jazz") == "jazz"
+
+    def test_stem_does_not_over_strip_short_words(self):
+        from app.memory.store import _stem
+
+        assert _stem("as") == "as"
+        assert _stem("is") == "is"
+
+    def test_stem_leaves_unrelated_words_alone(self):
+        from app.memory.store import _stem
+
+        for w in ("guitar", "jakarta", "ramen", "mochi", "engineer"):
+            assert _stem(w) == w
+
+
+class TestStemmedRanking:
+    def test_first_person_query_matches_third_person_fact(self, seeded):
+        """The reported miss: 'where do I live?' must find 'Lives in Jakarta'."""
+        top = get_relevant_facts("where do I live?", limit=2)
+        assert top[0].key_fact == "Lives in Jakarta"
+
+    def test_like_matches_likes(self, seeded):
+        top = get_relevant_facts("do I like ramen?", limit=2)
+        assert top[0].key_fact == "Likes ramen"
+
+    def test_plural_query_matches_singular_fact(self, seeded):
+        top = get_relevant_facts("tell me about my cats", limit=2)
+        assert top[0].key_fact == "Has a cat named Mochi"
