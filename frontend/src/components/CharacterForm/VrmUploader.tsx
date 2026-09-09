@@ -6,6 +6,7 @@
  *   2. Upload a new .vrm file via drag-and-drop
  */
 import { useState, useEffect, useRef, type DragEvent, type ChangeEvent } from "react";
+import { API_URL } from "../../lib/api";
 
 interface ExistingModel {
   file: string;
@@ -21,9 +22,6 @@ interface VrmUploaderProps {
 }
 
 type UploadStatus = "idle" | "uploading" | "success" | "error";
-
-const backendPort = import.meta.env.VITE_BACKEND_PORT || "8000";
-const API_URL = `http://localhost:${backendPort}`;
 
 function formatSize(bytes: number | undefined): string {
   if (!bytes) return "";
@@ -62,7 +60,7 @@ export function VrmUploader({ onUploaded, currentUrl }: VrmUploaderProps) {
       const formData = new FormData();
       formData.append("file", file);
 
-      const res = await fetch("/models/upload", {
+      const res = await fetch(`${API_URL}/models/upload`, {
         method: "POST",
         body: formData,
       });

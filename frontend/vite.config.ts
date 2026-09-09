@@ -12,8 +12,12 @@ export default defineConfig(({ mode }) => {
     envDir: "..",
     server: {
       proxy: {
-        // VRM binary files served by backend with correct MIME type (model/gltf-binary)
-        // Only proxy .vrm files, let Vite serve models.json as static
+        // The only proxy entry still needed. Every API call goes through
+        // src/lib/api.ts, which builds an absolute backend origin — but VRM
+        // model URLs (`/vrm/foo.vrm`) are handed straight to Three.js
+        // GLTFLoader as root-relative paths, and Vite's static server doesn't
+        // set Content-Type on .vrm files. The backend serves them as
+        // model/gltf-binary, so forward only those.
         "/vrm": {
           target: `http://localhost:${backendPort}`,
           bypass: (req) => {
@@ -22,25 +26,6 @@ export default defineConfig(({ mode }) => {
               return req.url;
             }
           },
-        },
-        "/ws": {
-          target: `ws://localhost:${backendPort}`,
-          ws: true,
-        },
-        "/health": {
-          target: `http://localhost:${backendPort}`,
-        },
-        "/tts": {
-          target: `http://localhost:${backendPort}`,
-        },
-        "/characters": {
-          target: `http://localhost:${backendPort}`,
-        },
-        "/models": {
-          target: `http://localhost:${backendPort}`,
-        },
-        "/conversations": {
-          target: `http://localhost:${backendPort}`,
         },
       },
     },

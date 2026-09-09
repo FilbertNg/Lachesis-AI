@@ -5,9 +5,7 @@
  * shared lib/api module). Loads the current value on open and PUTs on change.
  */
 import { useState, useEffect, useCallback } from "react";
-
-const backendPort = import.meta.env.VITE_BACKEND_PORT || "8000";
-const API_URL = `http://localhost:${backendPort}`;
+import { API_URL } from "../lib/api";
 
 export type ResponseStyle = "concise" | "detailed";
 

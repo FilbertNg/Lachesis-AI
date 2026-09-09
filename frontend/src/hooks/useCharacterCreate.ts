@@ -5,6 +5,7 @@
  * In edit mode, loads existing character data from the backend.
  */
 import { useState, useCallback, useEffect } from "react";
+import { API_URL } from "../lib/api";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -143,7 +144,7 @@ export function useCharacterCreate(editId?: string | null) {
 
   // Fetch existing character IDs for uniqueness check
   useEffect(() => {
-    fetch("/characters")
+    fetch(`${API_URL}/characters`)
       .then((r) => r.json())
       .then((chars: { id: string }[]) => {
         setExistingIds(new Set(chars.map((c) => c.id)));
@@ -153,7 +154,7 @@ export function useCharacterCreate(editId?: string | null) {
 
   // Fetch available TTS models from backend
   useEffect(() => {
-    fetch("/tts/models")
+    fetch(`${API_URL}/tts/models`)
       .then((r) => r.json())
       .then((models: { name: string; styles: string[] }[]) => {
         setTtsModels(models);
@@ -165,7 +166,7 @@ export function useCharacterCreate(editId?: string | null) {
   useEffect(() => {
     if (!editId) return;
     setLoading(true);
-    fetch(`/characters/${editId}`)
+    fetch(`${API_URL}/characters/${editId}`)
       .then((r) => {
         if (!r.ok) throw new Error(`Failed to load character: ${r.status}`);
         return r.json();
@@ -305,7 +306,7 @@ export function useCharacterCreate(editId?: string | null) {
     setSubmitError(null);
 
     try {
-      const url = isEditMode ? `/characters/${editId}` : "/characters";
+      const url = isEditMode ? `${API_URL}/characters/${editId}` : `${API_URL}/characters`;
       const method = isEditMode ? "PUT" : "POST";
 
       const res = await fetch(url, {
@@ -333,7 +334,7 @@ export function useCharacterCreate(editId?: string | null) {
   const reset = useCallback(() => {
     if (isEditMode && editId) {
       // In edit mode, re-fetch the original data
-      fetch(`/characters/${editId}`)
+      fetch(`${API_URL}/characters/${editId}`)
         .then((r) => r.json())
         .then((data: CharacterFormData) => {
           setForm(cloneForm(data));

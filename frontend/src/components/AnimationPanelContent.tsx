@@ -6,9 +6,7 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import type { AnimationInfo } from "../types";
-
-const backendPort = import.meta.env.VITE_BACKEND_PORT || "8000";
-const API_URL = `http://localhost:${backendPort}`;
+import { API_URL } from "../lib/api";
 
 /** Format bytes as human-readable string. */
 function formatSize(bytes: number | undefined): string {

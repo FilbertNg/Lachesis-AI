@@ -1,7 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-
-const backendPort = import.meta.env.VITE_BACKEND_PORT || "8000";
-const API_URL = `http://localhost:${backendPort}`;
+import { API_URL } from "../lib/api";
 
 export interface UserInfoFields {
   [key: string]: string | string[] | null;

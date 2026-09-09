@@ -7,6 +7,7 @@
  */
 
 import { useState, useEffect, useRef } from "react";
+import { API_URL } from "../../lib/api";
 
 interface TtsTestAreaProps {
   /** Currently selected TTS model name. */
@@ -66,7 +67,7 @@ export function TtsTestArea({
     setPlayState("loading");
 
     try {
-      const res = await fetch("/tts/test", {
+      const res = await fetch(`${API_URL}/tts/test`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

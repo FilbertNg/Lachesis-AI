@@ -6,9 +6,7 @@
  * the active model and persisting default model selections.
  */
 import { useState, useEffect, useCallback } from "react";
-
-const backendPort = import.meta.env.VITE_BACKEND_PORT || "8000";
-const API_URL = `http://localhost:${backendPort}`;
+import { API_URL } from "../lib/api";
 
 /** Metadata for a single VRM model from the backend. */
 export interface VRMModelInfo {
