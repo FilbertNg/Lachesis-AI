@@ -7,6 +7,7 @@ All operations go through the MemoryDatabase singleton.
 from __future__ import annotations
 
 import json
+import re
 import logging
 from datetime import datetime, timezone
 from typing import Any
@@ -189,6 +190,34 @@ def get_all_facts(
     ]
 
 
+# A whole-word hit is worth more than any number of incidental bigram hits,
+# so word matches always outrank bigram-only matches.
+_WORD_MATCH_WEIGHT = 10
+
+# Function words carry no signal but collide constantly — "is the cat okay?"
+# would otherwise score "Name is Filbert" as highly as "Has a cat named Mochi".
+# Deliberately a separate set from knowledge/retriever.py's: that one serves
+# document RAG and the two are free to diverge.
+_STOPWORDS = {
+    "a", "an", "and", "are", "about", "at", "be", "but", "by", "do", "does",
+    "for", "from", "had", "has", "have", "how", "i", "in", "is", "it", "me",
+    "my", "of", "on", "or", "she", "so", "that", "the", "they", "this", "to",
+    "was", "we", "were", "what", "when", "where", "why", "with", "you", "your",
+}
+
+
+def _content_words(text: str) -> set[str]:
+    """Lowercased whole words with function words and punctuation removed."""
+    words = re.findall(r"\w+", text.lower())
+    return {w for w in words if w not in _STOPWORDS}
+
+
+def _bigrams(text: str) -> set[str]:
+    """Character bigrams, whitespace stripped. Japanese has no word breaks."""
+    t = "".join(ch for ch in text.lower() if not ch.isspace())
+    return {t[i:i + 2] for i in range(len(t) - 1)}
+
+
 def get_relevant_facts(
     current_message: str = "",
     limit: int = 15,
@@ -196,31 +225,39 @@ def get_relevant_facts(
 ) -> list[SemanticFact]:
     """Get semantic facts ranked by relevance to the current message.
 
-    Uses simple keyword overlap scoring. Facts with more word overlap
-    with ``current_message`` are ranked higher. Falls back to recency
-    ordering for facts with no overlap.
+    Scoring is script-aware, because facts are stored with an English key and
+    (when the user spoke Japanese) the original phrasing in `said_as`:
+
+    - Whole-word overlap against `key_fact` — always.
+    - Character-bigram overlap against `said_as` — only when the message
+      itself contains Japanese.
+
+    The gate matters: ungated bigrams pollute English ranking, matching on
+    incidental substrings such as "to*night*" / "late *night* coding".
+    Whole-word hits are weighted to stay dominant, with `updated_at` breaking
+    ties so repeatedly-mentioned facts surface first.
     """
+    from app.memory.fact_extraction import has_japanese
+
     all_facts = get_all_facts(user_id)
     if not all_facts:
         return []
 
-    # Tokenize current message for overlap scoring
-    msg_words = set(current_message.lower().split()) if current_message else set()
+    msg_words = _content_words(current_message) if current_message else set()
+    msg_is_japanese = has_japanese(current_message)
+    msg_bigrams = _bigrams(current_message) if msg_is_japanese else set()
 
     def _score(fact: SemanticFact) -> tuple[int, str]:
-        """Score: (keyword_overlap_count, updated_at for tiebreak)."""
-        if not msg_words:
+        if not current_message:
             return (0, fact.updated_at or "")
-        fact_words = set(fact.key_fact.lower().split())
-        overlap = len(msg_words & fact_words)
-        return (overlap, fact.updated_at or "")
+        word_hits = len(msg_words & _content_words(fact.key_fact))
+        bigram_hits = 0
+        if msg_bigrams and fact.said_as:
+            bigram_hits = len(msg_bigrams & _bigrams(fact.said_as))
+        return (word_hits * _WORD_MATCH_WEIGHT + bigram_hits, fact.updated_at or "")
 
     scored = sorted(all_facts, key=_score, reverse=True)
     return scored[:limit]
-
-# ═══════════════════════════════════════════════════════════════════════════
-# Episodic Memory
-# ═══════════════════════════════════════════════════════════════════════════
 
 
 def add_episode(
