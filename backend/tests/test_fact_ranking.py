@@ -58,3 +58,22 @@ class TestFallbacks:
 
     def test_no_facts_returns_empty(self, tmp_db):
         assert get_relevant_facts("anything") == []
+
+
+class TestPromptRendering:
+    def test_said_as_is_rendered_when_present(self):
+        from app.memory.models import SemanticFact
+        from app.memory.prompt_builder import _format_facts
+
+        out = _format_facts([
+            SemanticFact(category="preference", key_fact="Likes ramen", said_as="ラーメンが好き"),
+        ])
+        assert "Likes ramen — said as 「ラーメンが好き」" in out
+
+    def test_english_only_fact_renders_bare(self):
+        from app.memory.models import SemanticFact
+        from app.memory.prompt_builder import _format_facts
+
+        out = _format_facts([SemanticFact(category="skill", key_fact="Plays guitar")])
+        assert "• Plays guitar" in out
+        assert "said as" not in out

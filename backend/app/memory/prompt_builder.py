@@ -33,14 +33,19 @@ Don't force references — only bring up memories when they naturally fit the co
 
 
 def _format_facts(facts: list) -> str:
-    """Format semantic facts into a compact section."""
+    """Format semantic facts into a compact section.
+
+    A fact stated in Japanese carries the user's own phrasing, so the
+    character can echo it back rather than re-translating the English key.
+    """
     if not facts:
         return ""
 
-    # Group by category
     by_category: dict[str, list[str]] = {}
     for fact in facts:
-        by_category.setdefault(fact.category, []).append(f"• {fact.key_fact}")
+        said_as = getattr(fact, "said_as", None)
+        line = f"• {fact.key_fact} — said as 「{said_as}」" if said_as else f"• {fact.key_fact}"
+        by_category.setdefault(fact.category, []).append(line)
 
     lines = ["### What You Know About Them"]
     for category, items in by_category.items():
