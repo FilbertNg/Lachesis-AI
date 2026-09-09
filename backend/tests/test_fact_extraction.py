@@ -260,3 +260,27 @@ class TestWatermarkAdvancement:
             await _run_extraction("m11", "reply", session)
 
         assert session.last_fact_extraction_count == 12
+
+
+@pytest.mark.asyncio
+class TestSessionEndSweep:
+    async def test_finalize_session_extracts_facts(self, tmp_db):
+        from app.memory.extractor import finalize_session
+        from app.memory.store import get_all_facts
+
+        _seed_messages("s9", [("user", "ラーメンが好きです"), ("assistant", "いいですね")])
+        payload = '[{"category":"preference","fact_en":"Likes ramen","said_as":"ラーメンが好き"}]'
+        with _mock_llm(payload):
+            await finalize_session("s9")
+
+        assert any(f.key_fact == "Likes ramen" for f in get_all_facts())
+
+    async def test_finalize_session_survives_extraction_failure(self, tmp_db):
+        """A failed sweep must not prevent the session summary from being saved."""
+        from app.memory.extractor import finalize_session
+
+        _seed_messages("s9", [("user", "hi"), ("assistant", "hello")])
+        fake = MagicMock()
+        fake.ainvoke = AsyncMock(side_effect=RuntimeError("provider down"))
+        with patch("app.llm.provider.get_llm", return_value=fake):
+            await finalize_session("s9")   # must not raise

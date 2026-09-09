@@ -196,6 +196,15 @@ async def finalize_session(
         logger.info("Session %s has only %d messages — skipping summary", session_id[:8], msg_count)
         return
 
+    # Final sweep: the watermark trigger fires every N messages, so the tail of
+    # the conversation since the last extraction has never been processed.
+    try:
+        from app.memory.fact_extraction import extract_facts_llm
+
+        await extract_facts_llm(session_id, user_id)
+    except Exception as e:
+        logger.warning("Session-end fact sweep failed: %s", e)
+
     first_time = get_session_first_message_time(session_id, user_id) or ""
 
     result = await generate_session_summary(session_id, user_id)
