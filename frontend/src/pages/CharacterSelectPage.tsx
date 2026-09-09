@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-
-const backendPort = import.meta.env.VITE_BACKEND_PORT || "8000";
-const API_URL = `http://localhost:${backendPort}`;
+import { API_URL } from "../lib/api";
 
 interface CharacterCard {
   id: string;

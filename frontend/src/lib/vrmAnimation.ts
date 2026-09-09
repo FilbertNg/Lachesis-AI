@@ -17,6 +17,7 @@ import {
 } from "@pixiv/three-vrm-animation";
 import type { VRM } from "@pixiv/three-vrm";
 import type { AnimationInfo } from "../types";
+import { API_URL } from "./api";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -92,9 +93,6 @@ function _notifyStateCallbacks(isPlaying: boolean): void {
 export async function preloadVRMAAnimations(): Promise<void> {
   if (preloaded) return;
 
-  const backendPort = import.meta.env.VITE_BACKEND_PORT || "8000";
-  const API_URL = `http://localhost:${backendPort}`;
-
   let animations: AnimationInfo[];
   try {
     const res = await fetch(`${API_URL}/animations`);
@@ -149,7 +147,7 @@ export function retargetClipsForVRM(vrm: VRM): void {
   }
 
   // Add look-at quaternion proxy (needed for VRMA look-at animation tracks)
-  lookAtProxy = new VRMLookAtQuaternionProxy(vrm.lookAt);
+  lookAtProxy = new VRMLookAtQuaternionProxy(vrm.lookAt!);
   lookAtProxy.name = "lookAtQuaternionProxy";
   vrm.scene.add(lookAtProxy);
 

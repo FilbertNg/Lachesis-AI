@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS semantic_memory (
     user_id     INTEGER NOT NULL REFERENCES user_profile(id),
     category    TEXT NOT NULL,
     key_fact    TEXT NOT NULL,
+    said_as     TEXT,
     confidence  REAL NOT NULL DEFAULT 1.0,
     source      TEXT,
     created_at  TEXT NOT NULL DEFAULT (datetime('now')),
@@ -243,6 +244,21 @@ class MemoryDatabase:
 _db: MemoryDatabase | None = None
 
 
+def ensure_schema_migrations() -> None:
+    """Apply additive schema changes to databases created before them.
+
+    `_SCHEMA_SQL` uses CREATE TABLE IF NOT EXISTS, so a column added to an
+    existing table never reaches a database that already has that table.
+    Each migration here must be idempotent — it runs on every startup.
+    """
+    db = get_db()
+    cols = {r["name"] for r in db.query_all("PRAGMA table_info(semantic_memory)")}
+    if "said_as" not in cols:
+        db.execute("ALTER TABLE semantic_memory ADD COLUMN said_as TEXT")
+        db.commit()
+        logger.info("Migration: added semantic_memory.said_as")
+
+
 def get_db() -> MemoryDatabase:
     """Get the global MemoryDatabase instance."""
     global _db
@@ -259,6 +275,7 @@ def init_db(db_path: Path | str | None = None) -> MemoryDatabase:
         _db.close()
     _db = MemoryDatabase(db_path)
     _db.connect()
+    ensure_schema_migrations()
     return _db
 
 

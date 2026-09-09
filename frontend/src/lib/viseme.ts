@@ -86,7 +86,6 @@ const KANA_VOWEL: Record<string, string> = {
   // ── Katakana special ──
   "ン": "N",
   "ッ": "Q",
-  "ー": "-",
   "ヴ": "U",
 };
 

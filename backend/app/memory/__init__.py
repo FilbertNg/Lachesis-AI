@@ -4,7 +4,7 @@ Public API for other modules to use:
 - init_db() / shutdown_db()  — lifecycle (called from main.py)
 - get_memory_prompt_text()   — inject into system prompt
 - log_message()              — log every message
-- extract_facts()            — rule-based fact extraction
+- extract_facts_llm()        — LLM fact extraction (JP + EN)
 - detect_episode()           — episode detection
 - finalize_session()         — end-of-session summary
 - create_conversation()      — create new conversation record
@@ -19,6 +19,7 @@ from app.memory.database import init_db, shutdown_db, get_db
 from app.memory.prompt_builder import get_memory_prompt_text, load_memory_block
 from app.memory.store import (
     log_message,
+    get_session_message_count,
     create_conversation,
     list_conversations,
     get_conversation,
@@ -26,7 +27,8 @@ from app.memory.store import (
     delete_conversation,
     update_conversation_count,
 )
-from app.memory.extractor import extract_facts, detect_episode, finalize_session
+from app.memory.extractor import detect_episode, finalize_session
+from app.memory.fact_extraction import extract_facts_llm
 from app.memory.user_info import (
     USER_INFO_FIELDS,
     set_user_info,
@@ -45,13 +47,14 @@ __all__ = [
     "get_memory_prompt_text",
     "load_memory_block",
     "log_message",
+    "get_session_message_count",
     "create_conversation",
     "list_conversations",
     "get_conversation",
     "get_conversation_messages",
     "delete_conversation",
     "update_conversation_count",
-    "extract_facts",
+    "extract_facts_llm",
     "detect_episode",
     "finalize_session",
     "USER_INFO_FIELDS",

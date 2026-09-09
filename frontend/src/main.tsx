@@ -3,7 +3,6 @@ import { createRoot } from "react-dom/client";
 import { BrowserRouter } from "react-router-dom";
 import "./styles/variables.css";
 import "./styles/base.css";
-import "./styles/components.css";
 import "./styles/chat.css";
 import "./styles/avatar.css";
 import "./styles/settings.css";

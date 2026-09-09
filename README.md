@@ -95,7 +95,6 @@
 | **TTS** | Style-Bert-VITS2 JP Extra | Docker container with GPU passthrough |
 | **Memory** | SQLite | 4-layer (working / summary / semantic / episodic) |
 | **Knowledge / RAG** | Gemini `gemini-embedding-2-preview` | Upload docs → summary / full / rag |
-| **Agent** | LangChain + LangGraph | Spotify playback + Google Search tools |
 | **Observability** | Langfuse v4 | LLM/TTS tracing |
 | **Python Env** | `uv` | Lockfile-managed |
 
@@ -164,7 +163,6 @@ Lachesis_AI/
 │   │   ├── memory/                  # 4-layer memory + user_info (SQLite)
 │   │   ├── knowledge/               # extract/summarize/chunk/embed/retrieve/store
 │   │   ├── characters/*.json        # 7 character profiles
-│   │   ├── agent/                   # graph.py + tools.py (Spotify, Google Search)
 │   │   └── timing.py
 │   ├── data/lachesis.db             # SQLite (runtime, gitignored)
 │   └── tests/                       # pytest suite
@@ -204,10 +202,8 @@ All config is via environment variables in `.env` (copy from `.env.example`):
 | `SBV2_DEFAULT_MODEL` | No | Default TTS voice model (default `jvnv-F1-jp`) |
 | `OLLAMA_BASE_URL` | No | Ollama server for offline LLM fallback |
 | `LANGFUSE_SECRET_KEY` / `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_BASE_URL` | No | Langfuse observability |
-| `SPOTIPY_CLIENT_ID` / `SPOTIPY_CLIENT_SECRET` | No | Spotify agent tools |
-| `GOOGLE_SEARCH_API_KEY` / `GOOGLE_SEARCH_CX` | No | Google Search agent tool |
 
-> `WHISPER_*` vars in `.env.example` are **deprecated/no-op** — speech recognition is now browser-side only.
+> Speech recognition is browser-side only (Web Speech API) — there are no STT server vars.
 
 ## How It Works
 

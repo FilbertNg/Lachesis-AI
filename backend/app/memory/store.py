@@ -7,6 +7,7 @@ All operations go through the MemoryDatabase singleton.
 from __future__ import annotations
 
 import json
+import re
 import logging
 from datetime import datetime, timezone
 from typing import Any
@@ -123,26 +124,39 @@ def get_session_first_message_time(
 def upsert_fact(
     category: str,
     key_fact: str,
+    said_as: str | None = None,
     confidence: float = 1.0,
     source: str = "extracted",
     user_id: int = DEFAULT_USER_ID,
 ) -> int:
-    """Insert or update a semantic fact. Returns the row ID."""
+    """Insert or update a semantic fact. Returns the row ID.
+
+    `key_fact` is the canonical English form and the dedupe key, so the same
+    fact stated in either language updates one row. `said_as` carries the
+    user's original phrasing; passing None leaves any stored phrasing intact
+    rather than erasing it.
+    """
     db = get_db()
     now = _now()
-    # Try update first
-    cur = db.execute(
-        """UPDATE semantic_memory
-           SET confidence = ?, source = ?, updated_at = ?
-           WHERE user_id = ? AND category = ? AND key_fact = ?""",
-        (confidence, source, now, user_id, category, key_fact),
-    )
-    if cur.rowcount == 0:
-        # Insert new
+    if said_as is None:
         cur = db.execute(
-            """INSERT INTO semantic_memory (user_id, category, key_fact, confidence, source)
-               VALUES (?, ?, ?, ?, ?)""",
-            (user_id, category, key_fact, confidence, source),
+            """UPDATE semantic_memory
+               SET confidence = ?, source = ?, updated_at = ?
+               WHERE user_id = ? AND category = ? AND key_fact = ?""",
+            (confidence, source, now, user_id, category, key_fact),
+        )
+    else:
+        cur = db.execute(
+            """UPDATE semantic_memory
+               SET confidence = ?, source = ?, updated_at = ?, said_as = ?
+               WHERE user_id = ? AND category = ? AND key_fact = ?""",
+            (confidence, source, now, said_as, user_id, category, key_fact),
+        )
+    if cur.rowcount == 0:
+        cur = db.execute(
+            """INSERT INTO semantic_memory (user_id, category, key_fact, said_as, confidence, source)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (user_id, category, key_fact, said_as, confidence, source),
         )
     db.commit()
     return cur.lastrowid  # type: ignore[return-value]
@@ -154,7 +168,7 @@ def get_all_facts(
     """Get all semantic facts for a user, grouped by category."""
     db = get_db()
     rows = db.query_all(
-        """SELECT id, user_id, category, key_fact, confidence, source, created_at, updated_at
+        """SELECT id, user_id, category, key_fact, said_as, confidence, source, created_at, updated_at
            FROM semantic_memory
            WHERE user_id = ?
            ORDER BY category, updated_at DESC""",
@@ -166,6 +180,7 @@ def get_all_facts(
             user_id=row["user_id"],
             category=row["category"],
             key_fact=row["key_fact"],
+            said_as=row["said_as"],
             confidence=row["confidence"],
             source=row["source"],
             created_at=row["created_at"],
@@ -175,6 +190,61 @@ def get_all_facts(
     ]
 
 
+# A whole-word hit is worth more than any number of incidental bigram hits,
+# so word matches always outrank bigram-only matches.
+_WORD_MATCH_WEIGHT = 10
+
+# Function words carry no signal but collide constantly — "is the cat okay?"
+# would otherwise score "Name is Filbert" as highly as "Has a cat named Mochi".
+# Deliberately a separate set from knowledge/retriever.py's: that one serves
+# document RAG and the two are free to diverge.
+_STOPWORDS = {
+    "a", "an", "and", "are", "about", "at", "be", "but", "by", "do", "does",
+    "for", "from", "had", "has", "have", "how", "i", "in", "is", "it", "me",
+    "my", "of", "on", "or", "she", "so", "that", "the", "they", "this", "to",
+    "was", "we", "were", "what", "when", "where", "why", "with", "you", "your",
+}
+
+
+# Shortest stem we will produce. Below this, stripping does more harm than
+# good ("as" -> "a"), so the word is left alone.
+_MIN_STEM_LEN = 3
+
+
+def _stem(word: str) -> str:
+    """Strip English plural / third-person -s so query and fact forms meet.
+
+    Deliberately minimal — only the -s family. The fact templates the
+    extractor produces are third-person ("Lives in X", "Likes X", "Plays X")
+    while users write first-person ("I live in", "I like"), and that single
+    mismatch was losing every such match. Suffixes like -ing and -ed are left
+    alone: stripping them turns "coding" into "cod", which would not have
+    matched "code" anyway.
+    """
+    if not word.endswith("s") or word.endswith("ss"):
+        return word
+    if word.endswith("ies") and len(word) - 3 + 1 >= _MIN_STEM_LEN:
+        return word[:-3] + "y"          # studies -> study
+    for suffix in ("ches", "shes", "sses", "xes", "zes"):
+        if word.endswith(suffix) and len(word) - 2 >= _MIN_STEM_LEN:
+            return word[:-2]            # boxes -> box
+    if len(word) - 1 >= _MIN_STEM_LEN:
+        return word[:-1]                # lives -> live, cats -> cat
+    return word
+
+
+def _content_words(text: str) -> set[str]:
+    """Lowercased content-word stems: function words and punctuation removed."""
+    words = re.findall(r"\w+", text.lower())
+    return {_stem(w) for w in words if w not in _STOPWORDS}
+
+
+def _bigrams(text: str) -> set[str]:
+    """Character bigrams, whitespace stripped. Japanese has no word breaks."""
+    t = "".join(ch for ch in text.lower() if not ch.isspace())
+    return {t[i:i + 2] for i in range(len(t) - 1)}
+
+
 def get_relevant_facts(
     current_message: str = "",
     limit: int = 15,
@@ -182,39 +252,39 @@ def get_relevant_facts(
 ) -> list[SemanticFact]:
     """Get semantic facts ranked by relevance to the current message.
 
-    Uses simple keyword overlap scoring. Facts with more word overlap
-    with ``current_message`` are ranked higher. Falls back to recency
-    ordering for facts with no overlap.
+    Scoring is script-aware, because facts are stored with an English key and
+    (when the user spoke Japanese) the original phrasing in `said_as`:
+
+    - Whole-word overlap against `key_fact` — always.
+    - Character-bigram overlap against `said_as` — only when the message
+      itself contains Japanese.
+
+    The gate matters: ungated bigrams pollute English ranking, matching on
+    incidental substrings such as "to*night*" / "late *night* coding".
+    Whole-word hits are weighted to stay dominant, with `updated_at` breaking
+    ties so repeatedly-mentioned facts surface first.
     """
+    from app.memory.fact_extraction import has_japanese
+
     all_facts = get_all_facts(user_id)
     if not all_facts:
         return []
 
-    # Tokenize current message for overlap scoring
-    msg_words = set(current_message.lower().split()) if current_message else set()
+    msg_words = _content_words(current_message) if current_message else set()
+    msg_is_japanese = has_japanese(current_message)
+    msg_bigrams = _bigrams(current_message) if msg_is_japanese else set()
 
     def _score(fact: SemanticFact) -> tuple[int, str]:
-        """Score: (keyword_overlap_count, updated_at for tiebreak)."""
-        if not msg_words:
+        if not current_message:
             return (0, fact.updated_at or "")
-        fact_words = set(fact.key_fact.lower().split())
-        overlap = len(msg_words & fact_words)
-        return (overlap, fact.updated_at or "")
+        word_hits = len(msg_words & _content_words(fact.key_fact))
+        bigram_hits = 0
+        if msg_bigrams and fact.said_as:
+            bigram_hits = len(msg_bigrams & _bigrams(fact.said_as))
+        return (word_hits * _WORD_MATCH_WEIGHT + bigram_hits, fact.updated_at or "")
 
     scored = sorted(all_facts, key=_score, reverse=True)
     return scored[:limit]
-
-
-def delete_fact(fact_id: int) -> None:
-    """Delete a semantic fact by ID."""
-    db = get_db()
-    db.execute("DELETE FROM semantic_memory WHERE id = ?", (fact_id,))
-    db.commit()
-
-
-# ═══════════════════════════════════════════════════════════════════════════
-# Episodic Memory
-# ═══════════════════════════════════════════════════════════════════════════
 
 
 def add_episode(
@@ -269,12 +339,19 @@ def get_recent_episodes(
     ]
 
 
-def touch_episode(episode_id: int) -> None:
-    """Mark an episode as recalled — refreshes accessed_at (rehearsal effect)."""
+def touch_episodes(episode_ids: list[int]) -> None:
+    """Mark episodes as recalled — refreshes accessed_at (rehearsal effect).
+
+    Batched into a single statement + commit: this runs on the chat critical
+    path, before the LLM stream starts, so per-episode commits are not free.
+    """
+    if not episode_ids:
+        return
     db = get_db()
+    placeholders = ",".join("?" * len(episode_ids))
     db.execute(
-        "UPDATE episodic_memory SET accessed_at = ? WHERE id = ?",
-        (_now(), episode_id),
+        f"UPDATE episodic_memory SET accessed_at = ? WHERE id IN ({placeholders})",
+        (_now(), *episode_ids),
     )
     db.commit()
 
@@ -377,17 +454,6 @@ def get_all_contexts(
         )
         for row in rows
     ]
-
-
-def clear_context(context_key: str, user_id: int = DEFAULT_USER_ID) -> None:
-    """Remove a specific context entry."""
-    db = get_db()
-    db.execute(
-        "DELETE FROM active_context WHERE user_id = ? AND context_key = ?",
-        (user_id, context_key),
-    )
-    db.commit()
-
 
 # ═══════════════════════════════════════════════════════════════════════════
 # Conversation Management

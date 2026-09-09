@@ -53,14 +53,6 @@
   -webkit-text-fill-color: transparent;
 }
 
-.status-bar {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-size: 0.8rem;
-  color: var(--text-muted);
-}
-
 .status-dot {
   width: 8px;
   height: 8px;
@@ -80,34 +72,6 @@
   border-radius: 999px;
   font-size: 0.7rem;
   animation: pulse 1.5s infinite;
-}
-
-.emotion-badge {
-  background: var(--surface-hover);
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 0.7rem;
-}
-
-.agent-toggle {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 0.7rem;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.agent-toggle.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--bg);
-}
-
-.agent-toggle:hover {
-  border-color: var(--accent);
 }
 
 /* ── Character Selector ──────────────────────────────────────────────── */
@@ -362,38 +326,6 @@
   letter-spacing: 0.5px;
 }
 
-.japanese-text {
-  font-size: 1.1rem;
-  margin-top: 2px;
-  line-height: 1.6;
-}
-
-.english-text {
-  font-size: 0.85rem;
-  color: var(--text-muted);
-  margin-top: 2px;
-}
-
-.typing-dots {
-  display: flex;
-  gap: 4px;
-  padding: 4px 0;
-}
-
-.typing-dots span {
-  font-size: 0.6rem;
-  color: var(--text-muted);
-  animation: typingPulse 1.2s infinite;
-}
-
-.typing-dots span:nth-child(2) {
-  animation-delay: 0.2s;
-}
-
-.typing-dots span:nth-child(3) {
-  animation-delay: 0.4s;
-}
-
 /* Streaming raw text with blinking cursor */
 .streaming-text {
   white-space: pre-wrap;
@@ -427,97 +359,7 @@
 
 /* ── Mic Area ─────────────────────────────────────────────────────────── */
 
-.mic-area {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 10px;
-}
-
-.lang-selector {
-  display: flex;
-  gap: 4px;
-}
-
-.lang-btn {
-  padding: 4px 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text-muted);
-  font-size: 0.7rem;
-  font-weight: 600;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.lang-btn:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--text);
-}
-
-.lang-btn.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--bg);
-}
-
-.lang-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
-.mic-button {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  border: 2px solid var(--border);
-  background: var(--surface);
-  font-size: 1.25rem;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.mic-button:hover:not(:disabled) {
-  background: var(--surface-hover);
-  border-color: var(--accent);
-}
-
-.mic-button:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.mic-button.recording {
-  background: #ef4444;
-  border-color: #ef4444;
-  animation: mic-pulse 1s infinite;
-}
-
 /* ── Transcription Bar ────────────────────────────────────────────────── */
-
-.transcription-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 12px;
-  background: var(--surface);
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  font-size: 0.85rem;
-}
-
-.transcription-label {
-  color: var(--text-muted);
-  font-weight: 600;
-  font-size: 0.75rem;
-  text-transform: uppercase;
-}
-
-.transcription-text {
-  color: var(--text);
-  font-style: italic;
-}
 
 /* ── Text Input ───────────────────────────────────────────────────────── */
 
@@ -577,19 +419,6 @@
 }
 
 /* ── Scrollbar ────────────────────────────────────────────────────────── */
-
-.subtitle-overlay::-webkit-scrollbar {
-  width: 4px;
-}
-
-.subtitle-overlay::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.subtitle-overlay::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border-radius: 4px;
-}
 
 /* ── Conversation Name Bar ────────────────────────────────────────────── */
 
@@ -839,4 +668,26 @@
     transform: translateY(-6px);
     opacity: 1;
   }
+}
+/* ── Navigation Buttons ───────────────────────────────────────────────── */
+
+.nav-create-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  white-space: nowrap;
+}
+
+.nav-create-btn:hover {
+  background: var(--accent);
+  color: #fff;
 }

@@ -110,7 +110,7 @@ export function ModelSelectorContent({
             className="model-set-default-btn"
             disabled={switching}
             onClick={async () => {
-              const ok = await onSetDefault(
+              await onSetDefault(
                 activeCharacter.id,
                 currentFile,
               );

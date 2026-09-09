@@ -3,10 +3,7 @@ import type { CharacterInfo, SentenceMessage, ServerMessage, ConversationInfo, C
 import type { VRMExpressionInfo } from "../lib/vrm";
 import { setVisemeTimeline } from "../lib/vrm";
 import { buildVisemeTimeline } from "../lib/viseme";
-
-const backendPort = import.meta.env.VITE_BACKEND_PORT || "8000";
-const WS_URL = `ws://localhost:${backendPort}/ws`;
-const API_URL = `http://localhost:${backendPort}`;
+import { API_URL, WS_URL } from "../lib/api";
 
 /** Timing helpers for pipeline profiling. All times are performance.now() ms. */
 const timing = {
@@ -36,7 +33,7 @@ export interface UseWebSocketReturn {
   /** Whether the AI is currently streaming a response. */
   isStreaming: boolean;
   /** Send a text message to the backend. */
-  sendText: (text: string, useAgent?: boolean) => void;
+  sendText: (text: string) => void;
   /** Send raw data (audio chunks, etc.) to the backend. */
   send: (data: object) => void;
   /** Current emotion from the latest message. */
@@ -379,7 +376,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     };
   }, [url, fetchConversations]);
 
-  const sendText = useCallback((text: string, useAgent: boolean = false) => {
+  const sendText = useCallback((text: string) => {
     if (!text.trim()) return;
     const userMsg: ChatMessage = { role: "user", content: text };
     pendingUserMsgs.current.push(userMsg);
@@ -395,7 +392,7 @@ export function useWebSocket(url: string = WS_URL, initialCharacterId?: string):
     sentenceMetaRef.current.clear();
     timing._marks = {}; // Reset timing for new request
     timing.mark("fe_send");
-    wsRef.current?.send(JSON.stringify({ type: "text", text, agent: useAgent }));
+    wsRef.current?.send(JSON.stringify({ type: "text", text }));
   }, []);
 
   /**

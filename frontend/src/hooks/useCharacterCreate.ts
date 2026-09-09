@@ -5,6 +5,7 @@
  * In edit mode, loads existing character data from the backend.
  */
 import { useState, useCallback, useEffect } from "react";
+import { API_URL } from "../lib/api";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -35,6 +36,8 @@ export interface CharacterFormData {
   tts: {
     model_name: string;
     default_style: string;
+    /** Emotion to model-specific style name. Empty means use the built-in mapping. */
+    emotion_map: Record<string, string>;
     sdp_ratio: number;
     length: number;
     style_weight: number;
@@ -78,6 +81,7 @@ const DEFAULT_FORM: CharacterFormData = {
   tts: {
     model_name: "jvnv-F1-jp",
     default_style: "Neutral",
+    emotion_map: {},
     sdp_ratio: 0.2,
     length: 1.0,
     style_weight: 1.0,
@@ -121,7 +125,9 @@ function cloneForm(f: CharacterFormData): CharacterFormData {
     likes: [...f.likes],
     dislikes: [...f.dislikes],
     relationship: { ...f.relationship },
-    tts: { ...f.tts },
+    // Characters saved before emotion_map existed have no key — normalise to {}
+    // so the editor always has an object to work with.
+    tts: { ...f.tts, emotion_map: { ...(f.tts.emotion_map ?? {}) } },
     vrm: { ...f.vrm },
     display: { ...f.display },
   };
@@ -143,7 +149,7 @@ export function useCharacterCreate(editId?: string | null) {
 
   // Fetch existing character IDs for uniqueness check
   useEffect(() => {
-    fetch("/characters")
+    fetch(`${API_URL}/characters`)
       .then((r) => r.json())
       .then((chars: { id: string }[]) => {
         setExistingIds(new Set(chars.map((c) => c.id)));
@@ -153,7 +159,7 @@ export function useCharacterCreate(editId?: string | null) {
 
   // Fetch available TTS models from backend
   useEffect(() => {
-    fetch("/tts/models")
+    fetch(`${API_URL}/tts/models`)
       .then((r) => r.json())
       .then((models: { name: string; styles: string[] }[]) => {
         setTtsModels(models);
@@ -165,7 +171,7 @@ export function useCharacterCreate(editId?: string | null) {
   useEffect(() => {
     if (!editId) return;
     setLoading(true);
-    fetch(`/characters/${editId}`)
+    fetch(`${API_URL}/characters/${editId}`)
       .then((r) => {
         if (!r.ok) throw new Error(`Failed to load character: ${r.status}`);
         return r.json();
@@ -305,7 +311,7 @@ export function useCharacterCreate(editId?: string | null) {
     setSubmitError(null);
 
     try {
-      const url = isEditMode ? `/characters/${editId}` : "/characters";
+      const url = isEditMode ? `${API_URL}/characters/${editId}` : `${API_URL}/characters`;
       const method = isEditMode ? "PUT" : "POST";
 
       const res = await fetch(url, {
@@ -333,7 +339,7 @@ export function useCharacterCreate(editId?: string | null) {
   const reset = useCallback(() => {
     if (isEditMode && editId) {
       // In edit mode, re-fetch the original data
-      fetch(`/characters/${editId}`)
+      fetch(`${API_URL}/characters/${editId}`)
         .then((r) => r.json())
         .then((data: CharacterFormData) => {
           setForm(cloneForm(data));

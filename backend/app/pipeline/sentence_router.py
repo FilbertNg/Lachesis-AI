@@ -139,6 +139,10 @@ class SentenceRouter:
                 sdp_ratio=sdp_ratio,
                 length=length,
                 style_weight=style_weight,
+                # Style names are model-specific — let the character override
+                # the global jvnv-shaped map.
+                emotion_map=self.character_tts.get("emotion_map"),
+                default_style=self.character_tts.get("default_style"),
             )
             _tts_ms = (_time.perf_counter() - _t0) * 1000
 

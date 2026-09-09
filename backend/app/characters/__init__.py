@@ -17,17 +17,6 @@ _ID_RE = re.compile(r"^[a-z0-9-]+$")
 _HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 CANONICAL_EMOTIONS = {"happy", "sad", "angry", "surprise", "neutral", "playful", "relaxed"}
 
-# Default emotion map (used when not provided)
-_DEFAULT_EMOTION_MAP = {
-    "happy": "Happy",
-    "sad": "Sad",
-    "angry": "Angry",
-    "surprise": "Surprise",
-    "neutral": "Neutral",
-    "playful": "Happy",
-    "relaxed": "Neutral",
-}
-
 
 class CharacterProfile:
     """A loaded character profile with all personality and TTS config."""
@@ -305,7 +294,13 @@ def _build_and_validate_character(data: dict[str, Any], *, is_update: bool = Fal
         "tts": {
             "model_name": str(tts.get("model_name", "jvnv-F1-jp")),
             "default_style": str(tts.get("default_style", "Neutral")),
-            "emotion_map": tts.get("emotion_map") if isinstance(tts.get("emotion_map"), dict) else dict(_DEFAULT_EMOTION_MAP),
+            # Only what the author actually chose. A missing emotion falls through
+            # to EMOTION_STYLE_MAP at synthesis time (the editor's "Auto").
+            "emotion_map": {
+                str(k): str(v)
+                for k, v in (tts.get("emotion_map") or {}).items()
+                if isinstance(tts.get("emotion_map"), dict) and k in CANONICAL_EMOTIONS and v
+            },
             "sdp_ratio": max(0.0, min(1.0, float(tts.get("sdp_ratio", 0.2)))),
             "length": max(0.5, min(2.0, float(tts.get("length", 1.0)))),
             "style_weight": max(0.0, min(2.0, float(tts.get("style_weight", 1.0)))),

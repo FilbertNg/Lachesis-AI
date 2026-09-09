@@ -198,11 +198,3 @@ def build_system_prompt(character: CharacterProfile, palette: list[str] | None =
         prompt = prompt.replace("## Tools", actions_section + "\n## Tools")
 
     return prompt
-
-
-# ── Backward compatibility ────────────────────────────────────────────────
-# Default prompt for places that don't use character system yet.
-
-SYSTEM_PROMPT = build_system_prompt(
-    __import__("app.characters", fromlist=["get_character"]).get_character("hana")
-)

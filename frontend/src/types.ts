@@ -5,8 +5,6 @@
 export interface TextMessage {
   type: "text";
   text: string;
-  /** Enable LangGraph agent with tool calling */
-  agent?: boolean;
 }
 
 export interface SwitchCharacterMessage {
@@ -97,6 +95,8 @@ export interface EmotionMessage {
 export interface AudioChunkMessage {
   type: "audio";
   data: string; // base64-encoded WAV
+  /** Monotonic chunk index — binds this audio to its sentence + expression envelope. */
+  sequence: number;
 }
 
 export interface DoneMessage {

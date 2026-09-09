@@ -1,4 +1,8 @@
-"""Memory extractor — extracts facts and episodes from conversations.
+"""Memory extractor — episode detection and session summaries.
+
+Fact extraction lives in fact_extraction.py, which handles both Japanese
+and English via the LLM. The rule-based patterns that used to live here
+were English-only and never matched a Japanese message.
 
 Phase 1 uses rule-based extraction (no extra LLM calls).
 Phase 2 will add LLM-based extraction for richer fact/episode detection.
@@ -18,71 +22,6 @@ logger = logging.getLogger(__name__)
 # ── Rule-based fact extraction patterns ─────────────────────────────────────
 # Each pattern maps to (category, template_fn).
 # template_fn takes the match and returns the fact string.
-
-_FACT_PATTERNS: list[tuple[re.Pattern, str, str]] = [
-    # "I am X", "I'm X"
-    (re.compile(r"(?:I am|I'm)\s+(?:a\s+)?(.+?)(?:\.|!|$)", re.IGNORECASE), "identity", "{0}"),
-    # "My name is X", "I'm called X"
-    (re.compile(r"my name is\s+(\w+)", re.IGNORECASE), "identity", "Name is {0}"),
-    # "I like X", "I love X"
-    (re.compile(r"I (?:really )?(?:like|love|enjoy)\s+(.+?)(?:\.|!|$)", re.IGNORECASE), "preference", "Likes {0}"),
-    # "I don't like X", "I hate X"
-    (re.compile(r"I (?:don't like|dislike|hate)\s+(.+?)(?:\.|!|$)", re.IGNORECASE), "preference", "Dislikes {0}"),
-    # "I'm learning X", "I study X"
-    (re.compile(r"I(?:'m| am) (?:learning|studying)\s+(.+?)(?:\.|!|$)", re.IGNORECASE), "skill", "Learning {0}"),
-    # "I work as X", "I'm a X (profession)"
-    (re.compile(r"I (?:work as|am) an?\s+(.+?)(?:\.|!|$)", re.IGNORECASE), "identity", "Occupation: {0}"),
-    # "I have a X named Y"
-    (re.compile(r"I have an?\s+(\w+)\s+named\s+(\w+)", re.IGNORECASE), "relationship", "Has a {0} named {1}"),
-    # "My favorite X is Y"
-    (re.compile(r"my favorite\s+(\w+)\s+is\s+(.+?)(?:\.|!|$)", re.IGNORECASE), "preference", "Favorite {0} is {1}"),
-    # "I play X"
-    (re.compile(r"I play\s+(.+?)(?:\.|!|$)", re.IGNORECASE), "skill", "Plays {0}"),
-    # "I live in X"
-    (re.compile(r"I live in\s+(.+?)(?:\.|!|$)", re.IGNORECASE), "identity", "Lives in {0}"),
-    # "I'm from X"
-    (re.compile(r"I(?:'m| am) from\s+(.+?)(?:\.|!|$)", re.IGNORECASE), "identity", "From {0}"),
-    # "I speak X"
-    (re.compile(r"I speak\s+(.+?)(?:\.|!|$)", re.IGNORECASE), "skill", "Speaks {0}"),
-    # "My X is Y" (generic possessive — but NOT name/favorite, already handled above)
-    (re.compile(r"my (?!name|favorite)(\w+)\s+is\s+(.+?)(?:\.|!|$)", re.IGNORECASE), "identity", "{0}: {1}"),
-]
-
-
-def extract_facts(text: str, user_id: int = store.DEFAULT_USER_ID) -> list[str]:
-    """Extract semantic facts from a user message using rule-based patterns.
-
-    Returns list of extracted fact strings (for logging).
-    """
-    extracted: list[str] = []
-
-    for pattern, category, template in _FACT_PATTERNS:
-        for match in pattern.finditer(text):
-            groups = match.groups()
-            try:
-                fact_text = template.format(*groups).strip().rstrip(".!")
-            except (IndexError, ValueError):
-                continue
-
-            if len(fact_text) < 3 or len(fact_text) > 200:
-                continue
-
-            try:
-                store.upsert_fact(
-                    category=category,
-                    key_fact=fact_text,
-                    confidence=0.8,
-                    source="extracted",
-                    user_id=user_id,
-                )
-                extracted.append(f"[{category}] {fact_text}")
-            except Exception as e:
-                logger.warning("Failed to store extracted fact '%s': %s", fact_text, e)
-
-    if extracted:
-        logger.info("Extracted %d facts: %s", len(extracted), extracted)
-
-    return extracted
 
 
 # ── Episode detection (Phase 1: keyword-based) ──────────────────────────────
@@ -256,6 +195,15 @@ async def finalize_session(
     if msg_count < 2:
         logger.info("Session %s has only %d messages — skipping summary", session_id[:8], msg_count)
         return
+
+    # Final sweep: the watermark trigger fires every N messages, so the tail of
+    # the conversation since the last extraction has never been processed.
+    try:
+        from app.memory.fact_extraction import extract_facts_llm
+
+        await extract_facts_llm(session_id, user_id)
+    except Exception as e:
+        logger.warning("Session-end fact sweep failed: %s", e)
 
     first_time = get_session_first_message_time(session_id, user_id) or ""
 

@@ -84,13 +84,6 @@ def delete_document(document_id: int, user_id: int = DEFAULT_USER_ID) -> bool:
     return cur.rowcount > 0
 
 
-def default_retrieval_mode(document_id: int) -> str:
-    db = get_db()
-    row = db.query_one("SELECT category FROM documents WHERE id=?", (document_id,))
-    category = row["category"] if row else "other"
-    return _CATEGORY_DEFAULT_MODE.get(category, "summary")
-
-
 # ── Per-conversation activation ──────────────────────────────────────────────
 
 
@@ -190,10 +183,3 @@ def get_chunks(document_ids: list[int]) -> list[dict]:
             emb = None
         out.append({"id": r["id"], "document_id": r["document_id"], "text": r["text"], "embedding": emb})
     return out
-
-
-def get_document_content(document_id: int) -> str:
-    """Full extracted content for `full`-mode stuffing."""
-    db = get_db()
-    row = db.query_one("SELECT content FROM documents WHERE id=?", (document_id,))
-    return row["content"] if row else ""

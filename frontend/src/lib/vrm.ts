@@ -135,7 +135,9 @@ export function buildExpressionMap(vrm: VRM): VRMExpressionInfo {
   availableExpressions = manager.expressions?.map((e: any) => e.expressionName) || [];
   if (availableExpressions.length === 0) {
     // Fallback: try values snapshot
-    availableExpressions = Object.keys(manager.values || {});
+    availableExpressions = Object.keys(
+      (manager as unknown as { values?: Record<string, number> }).values || {},
+    );
   }
 
   console.log("[VRM] Available expressions:", availableExpressions);

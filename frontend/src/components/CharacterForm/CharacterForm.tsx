@@ -9,6 +9,7 @@ import { ListEditor } from "./ListEditor";
 import { ColorPicker } from "./ColorPicker";
 import { VrmUploader } from "./VrmUploader";
 import { TtsTestArea } from "./TtsTestArea";
+import { EmotionMapEditor } from "./EmotionMapEditor";
 import type { useCharacterCreate } from "../../hooks/useCharacterCreate";
 
 // ── Accordion Section ──────────────────────────────────────────────────────────
@@ -98,6 +99,11 @@ export function CharacterForm({ ctx }: CharacterFormProps) {
     setIdManually,
     handleVrmUploaded,
   } = ctx;
+
+  // Style names are per-model, so both the default-style picker and the
+  // emotion map need the styles of the *selected* voice model.
+  const selectedTtsStyles =
+    ttsModels.find((m) => m.name === form.tts.model_name)?.styles ?? [];
 
   return (
     <div className="character-form">
@@ -351,16 +357,39 @@ export function CharacterForm({ ctx }: CharacterFormProps) {
             )}
           </Field>
 
-          <Field label="Default Style" hint="Fallback speaking style">
-            <input
-              type="text"
-              className="form-input"
-              value={form.tts.default_style}
-              onChange={(e) => updateTts("default_style", e.target.value)}
-              placeholder="Neutral"
-            />
+          <Field label="Default Style" hint="Used when an emotion has no style of its own">
+            {selectedTtsStyles.length > 0 ? (
+              <select
+                className="form-input"
+                value={form.tts.default_style}
+                onChange={(e) => updateTts("default_style", e.target.value)}
+              >
+                {selectedTtsStyles.map((st) => (
+                  <option key={st} value={st}>{st}</option>
+                ))}
+              </select>
+            ) : (
+              <input
+                type="text"
+                className="form-input"
+                value={form.tts.default_style}
+                onChange={(e) => updateTts("default_style", e.target.value)}
+                placeholder="Neutral"
+              />
+            )}
           </Field>
         </div>
+
+        <Field
+          label="Emotion Styles"
+          hint="Which voice style each emotion uses. Leave on Auto for jvnv voices."
+        >
+          <EmotionMapEditor
+            value={form.tts.emotion_map}
+            availableStyles={selectedTtsStyles}
+            onChange={(map) => updateTts("emotion_map", map)}
+          />
+        </Field>
 
         <Field label="SDP Ratio" hint="Controls speech detail vs fluency (0.0–1.0)">
           <div className="slider-row">

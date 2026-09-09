@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from "react";
+import { API_URL } from "../lib/api";
 
 /** One emotion's modulation deltas (matches backend EmotionDelta). */
 export interface EmotionDelta {
@@ -11,18 +12,16 @@ export interface EmotionDelta {
 /** All emotion deltas keyed by emotion name. */
 export type PacingSettings = Record<string, EmotionDelta>;
 
-const API_BASE = import.meta.env.VITE_API_URL || "";
-
 /** Fetch current pacing settings from backend. */
 export async function fetchPacingSettings(): Promise<PacingSettings> {
-  const res = await fetch(`${API_BASE}/tts/pacing`);
+  const res = await fetch(`${API_URL}/tts/pacing`);
   if (!res.ok) throw new Error(`Failed to fetch pacing settings: ${res.status}`);
   return res.json();
 }
 
 /** Save updated pacing settings to backend (hot-reloads). */
 export async function savePacingSettings(settings: PacingSettings): Promise<void> {
-  const res = await fetch(`${API_BASE}/tts/pacing`, {
+  const res = await fetch(`${API_URL}/tts/pacing`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(settings),

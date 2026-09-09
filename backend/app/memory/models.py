@@ -11,7 +11,9 @@ from typing import Any
 
 # ── Semantic memory (facts about the user) ──────────────────────────────────
 
-VALID_CATEGORIES = (
+# Categories the extractor is allowed to assign. Enforced in
+# fact_extraction.py — an LLM-supplied category outside this set is dropped.
+VALID_CATEGORIES: tuple[str, ...] = (
     "identity",
     "preference",
     "interest",
@@ -31,6 +33,7 @@ class SemanticFact:
     user_id: int = 1
     category: str = "identity"
     key_fact: str = ""
+    said_as: str | None = None   # original phrasing, when it was not English
     confidence: float = 1.0
     source: str = "extracted"  # 'extracted' | 'user_stated' | 'inferred'
     created_at: str = ""
@@ -38,9 +41,6 @@ class SemanticFact:
 
 
 # ── Episodic memory (memorable moments) ─────────────────────────────────────
-
-VALID_EMOTION_TAGS = ("happy", "funny", "touching", "surprising", "sad", "neutral")
-
 
 @dataclass
 class EpisodicMemory:
@@ -103,20 +103,6 @@ class ActiveContext:
     context_key: str = ""  # e.g. 'current_topic', 'mood_today'
     value: str = ""
     updated_at: str = ""
-
-
-# ── User profile ────────────────────────────────────────────────────────────
-
-
-@dataclass
-class UserProfile:
-    """Core user identity record."""
-
-    id: int = 1
-    username: str = "default"
-    created_at: str = ""
-    updated_at: str = ""
-
 
 # ── Composite: assembled memory block for prompt injection ──────────────────
 

@@ -52,14 +52,6 @@
 }
 
 /* Field group sections */
-.knowledge-field-group {
-  padding: 4px 0;
-}
-
-.knowledge-field-group .setting-row {
-  gap: 12px;
-}
-
 /* ── About You: section cards + field grid ──────────────────────────────── */
 
 .knowledge-card {

@@ -16,7 +16,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const VRM_DIR = path.join(__dirname, 'public', 'vrm');
+const VRM_DIR = path.join(__dirname, '..', 'public', 'vrm');
 
 function readGltfJsonChunk(buffer) {
   // glTF binary header: 12 bytes

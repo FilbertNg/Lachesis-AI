@@ -63,7 +63,7 @@ def get_ollama_llm(model: str = "qwen3:8b") -> ChatOpenAI:
     return ChatOpenAI(
         model=model,
         api_key="ollama",  # Ollama doesn't require a real key
-        base_url="http://localhost:11434/v1",
+        base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/") + "/v1",
         streaming=True,
         max_tokens=8192,
     )
@@ -94,34 +94,7 @@ def get_llm() -> ChatOpenAI:
     return get_ollama_llm()
 
 
-def get_llm_with_fallback() -> ChatOpenAI:
-    """Get LLM with automatic fallback on failure.
-
-    Tries each provider in order, catching exceptions and moving to the next.
-    Falls back to Ollama if all cloud providers fail.
-    """
-    for env_var, name, factory in PROVIDER_CHAIN:
-        api_key = os.getenv(env_var)
-        if not api_key:
-            continue
-        try:
-            logger.info("Trying LLM provider: %s", name)
-            return factory()
-        except Exception:
-            logger.warning("Provider %s failed, trying next", name)
-            continue
-
-    logger.warning("All cloud providers failed, falling back to Ollama")
-    return get_ollama_llm()
-
-
 # ── Streaming with fallback ─────────────────────────────────────────────────
-
-
-class RateLimitError(Exception):
-    """Raised when a provider returns a rate limit response."""
-    pass
-
 
 async def stream_with_fallback(
     messages: list[dict[str, Any]],
