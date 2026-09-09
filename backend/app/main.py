@@ -26,7 +26,7 @@ from app.memory import (
     init_db, shutdown_db, finalize_session,
     create_conversation, list_conversations, get_conversation,
     get_conversation_messages, delete_conversation, update_conversation_count,
-    purge_removed_user_info_fields,
+    purge_removed_user_info_fields, get_session_message_count,
 )
 
 if TYPE_CHECKING:
@@ -878,6 +878,12 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 session.session_id = conversation_id
                 session.conversation_created = True
                 session.history.clear()
+                # Seed the fact-extraction watermark to the loaded conversation's
+                # current length. Without this, resuming a long conversation
+                # would immediately re-extract an already-processed window.
+                session.last_fact_extraction_count = get_session_message_count(
+                    conversation_id, session.user_id,
+                )
                 # Switch character if different
                 conv_char_id = conv_data["character_id"]
                 if conv_char_id in CHARACTERS and conv_char_id != session.character.id:

@@ -204,3 +204,59 @@ class TestExtractFactsLLM:
         with patch("app.llm.provider.get_llm", return_value=fake):
             assert await extract_facts_llm("s1") == 0
         fake.ainvoke.assert_not_called()
+
+
+class TestExtractionTrigger:
+    def test_fires_when_interval_reached(self):
+        from app.websocket import FACT_EXTRACTION_INTERVAL, should_extract_facts
+
+        assert FACT_EXTRACTION_INTERVAL == 10
+        assert should_extract_facts(10, 0)
+        assert should_extract_facts(20, 10)
+
+    def test_does_not_fire_before_interval(self):
+        from app.websocket import should_extract_facts
+
+        assert not should_extract_facts(9, 0)
+        assert not should_extract_facts(19, 10)
+
+    def test_survives_a_skipped_count(self):
+        """A turn that errored logs only the user message: 9 -> 11 must still fire."""
+        from app.websocket import should_extract_facts
+
+        assert should_extract_facts(11, 0)
+
+    def test_new_session_starts_at_zero_watermark(self):
+        from app.websocket import SessionState
+
+        assert SessionState().last_fact_extraction_count == 0
+
+
+@pytest.mark.asyncio
+class TestWatermarkAdvancement:
+    async def test_watermark_holds_when_extraction_fails(self, tmp_db):
+        """A failed call must leave the watermark so the next turn retries."""
+        from app.websocket import SessionState, _run_extraction
+
+        session = SessionState()
+        session.session_id = "s1"
+        _seed_messages("s1", [("user", f"m{i}") for i in range(12)])
+
+        fake = MagicMock()
+        fake.ainvoke = AsyncMock(side_effect=RuntimeError("provider down"))
+        with patch("app.llm.provider.get_llm", return_value=fake):
+            await _run_extraction("m11", "reply", session)
+
+        assert session.last_fact_extraction_count == 0
+
+    async def test_watermark_advances_on_empty_but_successful_extraction(self, tmp_db):
+        from app.websocket import SessionState, _run_extraction
+
+        session = SessionState()
+        session.session_id = "s1"
+        _seed_messages("s1", [("user", f"m{i}") for i in range(12)])
+
+        with _mock_llm("[]"):
+            await _run_extraction("m11", "reply", session)
+
+        assert session.last_fact_extraction_count == 12
