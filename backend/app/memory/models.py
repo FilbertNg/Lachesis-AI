@@ -11,18 +11,6 @@ from typing import Any
 
 # ── Semantic memory (facts about the user) ──────────────────────────────────
 
-VALID_CATEGORIES = (
-    "identity",
-    "preference",
-    "interest",
-    "personality",
-    "schedule",
-    "relationship",
-    "skill",
-    "achievement",
-)
-
-
 @dataclass
 class SemanticFact:
     """A single fact about the user."""
@@ -38,9 +26,6 @@ class SemanticFact:
 
 
 # ── Episodic memory (memorable moments) ─────────────────────────────────────
-
-VALID_EMOTION_TAGS = ("happy", "funny", "touching", "surprising", "sad", "neutral")
-
 
 @dataclass
 class EpisodicMemory:
@@ -103,20 +88,6 @@ class ActiveContext:
     context_key: str = ""  # e.g. 'current_topic', 'mood_today'
     value: str = ""
     updated_at: str = ""
-
-
-# ── User profile ────────────────────────────────────────────────────────────
-
-
-@dataclass
-class UserProfile:
-    """Core user identity record."""
-
-    id: int = 1
-    username: str = "default"
-    created_at: str = ""
-    updated_at: str = ""
-
 
 # ── Composite: assembled memory block for prompt injection ──────────────────
 

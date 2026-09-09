@@ -91,10 +91,8 @@ def load_memory_block(
     contexts = store.get_all_contexts(user_id)
     episodes = store.get_recent_episodes(limit=5, user_id=user_id)
 
-    # Touch recalled episodes (rehearsal effect)
-    for ep in episodes:
-        if ep.id is not None:
-            store.touch_episode(ep.id)
+    # Touch recalled episodes (rehearsal effect) — one statement, one commit
+    store.touch_episodes([ep.id for ep in episodes if ep.id is not None])
 
     block = MemoryBlock(
         facts=facts,
@@ -132,15 +130,15 @@ def format_memory_block(
     context_section = _format_context(block.active_contexts)
     episodes_section = _format_episodes(block.recent_episodes)
 
-    # Trim facts if total exceeds budget (facts are lowest priority)
-    total = len(facts_section) + len(summary_section) + len(context_section) + len(episodes_section)
-    if total > _MEMORY_CHAR_BUDGET and facts_section:
-        # Keep cutting facts from the end until we fit
-        facts_list = block.facts
-        while total > _MEMORY_CHAR_BUDGET and len(facts_list) > 3:
-            facts_list = facts_list[:-1]
+    # Trim facts if total exceeds budget (facts are lowest priority).
+    # Everything but the facts section is fixed, so measure it once and only
+    # re-render the facts as they are dropped.
+    fixed = len(summary_section) + len(context_section) + len(episodes_section)
+    if fixed + len(facts_section) > _MEMORY_CHAR_BUDGET and facts_section:
+        facts_list = list(block.facts)
+        while len(facts_list) > 3 and fixed + len(facts_section) > _MEMORY_CHAR_BUDGET:
+            facts_list.pop()
             facts_section = _format_facts(facts_list)
-            total = len(facts_section) + len(summary_section) + len(context_section) + len(episodes_section)
         logger.info("Memory trimmed to %d facts to fit budget", len(facts_list))
 
     return MEMORY_TEMPLATE.format(

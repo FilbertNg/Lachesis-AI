@@ -204,14 +204,6 @@ def get_relevant_facts(
     scored = sorted(all_facts, key=_score, reverse=True)
     return scored[:limit]
 
-
-def delete_fact(fact_id: int) -> None:
-    """Delete a semantic fact by ID."""
-    db = get_db()
-    db.execute("DELETE FROM semantic_memory WHERE id = ?", (fact_id,))
-    db.commit()
-
-
 # ═══════════════════════════════════════════════════════════════════════════
 # Episodic Memory
 # ═══════════════════════════════════════════════════════════════════════════
@@ -269,12 +261,19 @@ def get_recent_episodes(
     ]
 
 
-def touch_episode(episode_id: int) -> None:
-    """Mark an episode as recalled — refreshes accessed_at (rehearsal effect)."""
+def touch_episodes(episode_ids: list[int]) -> None:
+    """Mark episodes as recalled — refreshes accessed_at (rehearsal effect).
+
+    Batched into a single statement + commit: this runs on the chat critical
+    path, before the LLM stream starts, so per-episode commits are not free.
+    """
+    if not episode_ids:
+        return
     db = get_db()
+    placeholders = ",".join("?" * len(episode_ids))
     db.execute(
-        "UPDATE episodic_memory SET accessed_at = ? WHERE id = ?",
-        (_now(), episode_id),
+        f"UPDATE episodic_memory SET accessed_at = ? WHERE id IN ({placeholders})",
+        (_now(), *episode_ids),
     )
     db.commit()
 
@@ -377,17 +376,6 @@ def get_all_contexts(
         )
         for row in rows
     ]
-
-
-def clear_context(context_key: str, user_id: int = DEFAULT_USER_ID) -> None:
-    """Remove a specific context entry."""
-    db = get_db()
-    db.execute(
-        "DELETE FROM active_context WHERE user_id = ? AND context_key = ?",
-        (user_id, context_key),
-    )
-    db.commit()
-
 
 # ═══════════════════════════════════════════════════════════════════════════
 # Conversation Management

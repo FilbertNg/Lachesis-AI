@@ -2,16 +2,21 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import logging
+import re
 import sys
 import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import httpx
 from dotenv import load_dotenv
 from fastapi import FastAPI, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.websocket import SessionState, handle_text_chat
 from app.characters import CHARACTERS, create_character, update_character
@@ -48,7 +53,6 @@ logger = logging.getLogger(__name__)
 # Lazy-loaded engines (loaded once on first use)
 _tts_engine: TTSEngine | None = None
 
-
 def get_tts_engine() -> TTSEngine:
     """Get or lazily initialize the TTS engine."""
     global _tts_engine
@@ -59,7 +63,6 @@ def get_tts_engine() -> TTSEngine:
         _tts_engine = TTSEngine()
         logger.info("TTS engine ready")
     return _tts_engine
-
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -113,6 +116,36 @@ async def lifespan(app: FastAPI):
     shutdown_db()
     logger.info("Lachesis AI shut down — memory DB closed")
 
+# ── Static asset directories ──────────────────────────────────────────────
+PROJECT_ROOT = Path(__file__).parent.parent.parent
+PUBLIC_DIR = PROJECT_ROOT / "frontend" / "public"
+VRM_DIR = PUBLIC_DIR / "vrm"
+VRMA_DIR = PUBLIC_DIR / "animation_vrma"
+
+
+def _serve_asset(base_dir: Path, filename: str, label: str):
+    """Serve a file from ``base_dir`` with the glTF-binary MIME type.
+
+    Vite's dev server doesn't set Content-Type for .vrm/.vrma files, which
+    makes Three.js GLTFLoader fail — hence serving them here instead.
+
+    ``filename`` comes from a ``{filename:path}`` route, so it can contain
+    slashes and ``..`` segments. Resolve it and confirm it is still inside
+    ``base_dir`` before serving anything.
+    """
+    try:
+        target = (base_dir / filename).resolve()
+        target.relative_to(base_dir.resolve())
+    except (ValueError, OSError):
+        return JSONResponse(status_code=404, content={"detail": f"{label} not found: {filename}"})
+    if not target.is_file():
+        return JSONResponse(status_code=404, content={"detail": f"{label} not found: {filename}"})
+    return FileResponse(
+        target,
+        media_type="model/gltf-binary",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
+
 
 app = FastAPI(title="Lachesis AI", version="0.2.0", lifespan=lifespan)
 
@@ -123,33 +156,27 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
 @app.get("/health")
 async def health() -> dict[str, str]:
     """Health check endpoint."""
     return {"status": "ok"}
-
 
 @app.get("/characters")
 async def list_characters() -> list[dict]:
     """List all available character profiles."""
     return [char.to_api_dict() for char in CHARACTERS.values()]
 
-
 @app.get("/characters/{character_id}")
 async def get_character_full(character_id: str) -> dict:
     """Return the full character data (all fields) for editing."""
-    from fastapi.responses import JSONResponse
 
     if character_id not in CHARACTERS:
         return JSONResponse(status_code=404, content={"detail": f"Unknown character: {character_id}"})
     return CHARACTERS[character_id]._data
 
-
 @app.put("/characters/{character_id}")
 async def api_update_character(character_id: str, body: dict) -> dict:
     """Update an existing character's full data."""
-    from fastapi.responses import JSONResponse
 
     body["id"] = character_id  # Ensure ID matches URL
     try:
@@ -163,9 +190,7 @@ async def api_update_character(character_id: str, body: dict) -> dict:
         logger.error("Failed to update character: %s", e, exc_info=True)
         return JSONResponse(status_code=500, content={"detail": str(e)})
 
-
 # ── TTS Pacing Settings ─────────────────────────────────────────────────────
-
 
 @app.get("/tts/models")
 async def list_tts_models() -> list[dict]:
@@ -175,13 +200,10 @@ async def list_tts_models() -> list[dict]:
     a list of models with their available voice styles.  Returns an empty
     list if the TTS server is unreachable.
     """
-    import httpx as _httpx
-    from pathlib import Path as _Path
-
     from app.tts.bert_vits import SBV2_API_URL
 
     try:
-        async with _httpx.AsyncClient(timeout=5.0) as client:
+        async with httpx.AsyncClient(timeout=5.0) as client:
             resp = await client.get(f"{SBV2_API_URL}/models/info")
             resp.raise_for_status()
             models_info = resp.json()
@@ -195,7 +217,7 @@ async def list_tts_models() -> list[dict]:
                 # model_path is like ".../jvnv-F1-jp/jvnv-F1-jp.safetensors"
                 # SBV2's model_name parameter expects the directory name (e.g., "jvnv-F1-jp")
                 model_path = minfo.get("model_path", "")
-                model_name = _Path(model_path).parent.name if model_path else f"model_{_mid}"
+                model_name = Path(model_path).parent.name if model_path else f"model_{_mid}"
                 style2id = minfo.get("style2id", {})
                 result.append({
                     "name": model_name,
@@ -206,7 +228,6 @@ async def list_tts_models() -> list[dict]:
         logger.warning("Failed to fetch TTS models: %s", e)
         return []
 
-
 @app.post("/tts/test")
 async def test_tts(body: dict) -> dict:
     """Synthesize a test voice sample for character creation.
@@ -215,8 +236,6 @@ async def test_tts(body: dict) -> dict:
     base64-encoded WAV audio.  Calls the TTS server directly (does not use
     the global TTSEngine) so the model can be freely chosen.
     """
-    import base64 as _base64
-    from fastapi.responses import JSONResponse
 
     from app.tts.bert_vits import SBV2_API_URL
 
@@ -231,11 +250,8 @@ async def test_tts(body: dict) -> dict:
     style_weight = max(0.0, min(2.0, float(body.get("style_weight", 1.0))))
 
     try:
-        import httpx as _httpx
-
-        async with _httpx.AsyncClient(timeout=30.0) as client:
-            resp = await _httpx.AsyncClient.get(
-                client,
+        async with httpx.AsyncClient(timeout=30.0) as client:
+            resp = await client.get(
                 f"{SBV2_API_URL}/voice",
                 params={
                     "text": text,
@@ -249,7 +265,7 @@ async def test_tts(body: dict) -> dict:
             )
             resp.raise_for_status()
 
-        audio_b64 = _base64.b64encode(resp.content).decode("ascii")
+        audio_b64 = base64.b64encode(resp.content).decode("ascii")
         return {"audio": audio_b64}
     except Exception as e:
         logger.warning("TTS test synthesis failed: %s", e)
@@ -257,7 +273,6 @@ async def test_tts(body: dict) -> dict:
             status_code=502,
             content={"detail": f"TTS synthesis failed: {e}"},
         )
-
 
 @app.get("/tts/pacing")
 async def get_tts_pacing() -> dict:
@@ -274,7 +289,6 @@ async def get_tts_pacing() -> dict:
         for emotion, d in deltas.items()
     }
 
-
 @app.put("/tts/pacing")
 async def update_tts_pacing(settings: dict[str, dict]) -> dict:
     """Update emotion modulation deltas and hot-reload.
@@ -283,7 +297,6 @@ async def update_tts_pacing(settings: dict[str, dict]) -> dict:
     ``length_add``, ``sdp_add``, ``style_mult``.
     Writes to ``emotion_modulation.json`` and reloads.
     """
-    import json
     from app.tts.emotion_modulation import reload_deltas, _JSON_PATH
 
     # Read existing JSON to preserve _comment fields
@@ -314,9 +327,7 @@ async def update_tts_pacing(settings: dict[str, dict]) -> dict:
         "emotions": list(deltas.keys()),
     }
 
-
 # ── VRM Model endpoints ────────────────────────────────────────────────────
-
 
 @app.get("/models")
 async def list_vrm_models() -> list[dict]:
@@ -326,10 +337,8 @@ async def list_vrm_models() -> list[dict]:
     the results with metadata from ``models.json`` (display name,
     character associations).  Only files that exist are returned.
     """
-    import json
-    from pathlib import Path
 
-    vrm_dir = Path(__file__).parent.parent.parent / "frontend" / "public" / "vrm"
+    vrm_dir = VRM_DIR
 
     # Load manifest for optional metadata
     manifest_path = vrm_dir / "models.json"
@@ -356,28 +365,10 @@ async def list_vrm_models() -> list[dict]:
 
     return models
 
-
 @app.get("/vrm/{filename:path}")
 async def serve_vrm_file(filename: str):
-    """Serve VRM model files with correct MIME type.
-
-    Vite's dev server doesn't set Content-Type for .vrm files,
-    causing Three.js GLTFLoader to fail. This endpoint serves them
-    with the proper `model/gltf-binary` Content-Type.
-    """
-    from pathlib import Path
-
-    from fastapi.responses import FileResponse, JSONResponse
-
-    vrm_path = Path(__file__).parent.parent.parent / "frontend" / "public" / "vrm" / filename
-    if not vrm_path.exists():
-        return JSONResponse(status_code=404, content={"detail": f"VRM file not found: {filename}"})
-    return FileResponse(
-        vrm_path,
-        media_type="model/gltf-binary",
-        headers={"Cache-Control": "public, max-age=3600"},
-    )
-
+    """Serve VRM model files with the correct MIME type."""
+    return _serve_asset(VRM_DIR, filename, "VRM file")
 
 @app.put("/characters/{character_id}/model")
 async def update_character_model(character_id: str, body: dict) -> dict:
@@ -386,22 +377,17 @@ async def update_character_model(character_id: str, body: dict) -> dict:
     Accepts: { "model_url": "/vrm/some_model.vrm" }
     Persists to the character's JSON file.
     """
-    import json
-    from pathlib import Path
 
     model_url = body.get("model_url")
     if not model_url:
-        from fastapi.responses import JSONResponse
         return JSONResponse(status_code=400, content={"detail": "model_url is required"})
 
     if character_id not in CHARACTERS:
-        from fastapi.responses import JSONResponse
         return JSONResponse(status_code=404, content={"detail": f"Unknown character: {character_id}"})
 
     # Find and update the character JSON file
     char_json_path = Path(__file__).parent / "characters" / f"{character_id}.json"
     if not char_json_path.exists():
-        from fastapi.responses import JSONResponse
         return JSONResponse(status_code=404, content={"detail": f"Character file not found: {character_id}"})
 
     try:
@@ -424,9 +410,7 @@ async def update_character_model(character_id: str, body: dict) -> dict:
         return {"status": "saved", "character_id": character_id, "model_url": model_url}
     except Exception as e:
         logger.error("Failed to update character model: %s", e)
-        from fastapi.responses import JSONResponse
         return JSONResponse(status_code=500, content={"detail": str(e)})
-
 
 @app.post("/characters")
 async def api_create_character(body: dict) -> dict:
@@ -435,7 +419,6 @@ async def api_create_character(body: dict) -> dict:
     Validates required fields, writes a JSON file, and registers
     the character in memory so it's immediately usable.
     """
-    from fastapi.responses import JSONResponse
 
     try:
         profile = create_character(body)
@@ -446,7 +429,6 @@ async def api_create_character(body: dict) -> dict:
         logger.error("Failed to create character: %s", e, exc_info=True)
         return JSONResponse(status_code=500, content={"detail": str(e)})
 
-
 @app.post("/models/upload")
 async def upload_vrm_model(file: UploadFile) -> dict:
     """Upload a VRM model file and register it in the manifest.
@@ -454,11 +436,6 @@ async def upload_vrm_model(file: UploadFile) -> dict:
     Accepts multipart/form-data with a ``file`` field and optional ``name``.
     Saves to ``frontend/public/vrm/`` and appends to ``models.json``.
     """
-    import json
-    import re
-    from pathlib import Path
-
-    from fastapi.responses import JSONResponse
 
     if not file.filename or not file.filename.lower().endswith(".vrm"):
         return JSONResponse(status_code=400, content={"detail": "Only .vrm files are accepted"})
@@ -466,7 +443,7 @@ async def upload_vrm_model(file: UploadFile) -> dict:
     # Sanitize filename: keep alphanumeric, hyphens, underscores, dots
     safe_name = re.sub(r"[^\w.\-]", "_", file.filename)
     # Avoid overwriting existing files
-    vrm_dir = Path(__file__).parent.parent.parent / "frontend" / "public" / "vrm"
+    vrm_dir = VRM_DIR
     vrm_dir.mkdir(parents=True, exist_ok=True)
     dest = vrm_dir / safe_name
 
@@ -513,9 +490,7 @@ async def upload_vrm_model(file: UploadFile) -> dict:
         "name": display_name,
     }
 
-
 # ── VRMA Animation endpoints ─────────────────────────────────────────────────
-
 
 @app.get("/animations")
 async def list_vrma_animations() -> list[dict]:
@@ -524,17 +499,15 @@ async def list_vrma_animations() -> list[dict]:
     Scans ``frontend/public/animation_vrma/`` for ``*.vrma`` files and enriches
     the results with metadata from ``animations.json`` (display name, description).
     """
-    import json as _json
-    from pathlib import Path
 
-    anim_dir = Path(__file__).parent.parent.parent / "frontend" / "public" / "animation_vrma"
+    anim_dir = VRMA_DIR
 
     # Load manifest for metadata
     manifest_path = anim_dir / "animations.json"
     manifest_meta: dict[str, dict] = {}
     if manifest_path.exists():
         try:
-            for entry in _json.loads(manifest_path.read_text(encoding="utf-8")):
+            for entry in json.loads(manifest_path.read_text(encoding="utf-8")):
                 manifest_meta[entry.get("file", "")] = entry
         except Exception:
             pass
@@ -554,23 +527,10 @@ async def list_vrma_animations() -> list[dict]:
 
     return animations
 
-
 @app.get("/animation/{filename:path}")
 async def serve_vrma_file(filename: str):
-    """Serve VRMA animation files with correct MIME type."""
-    from pathlib import Path
-
-    from fastapi.responses import FileResponse, JSONResponse
-
-    vrma_path = Path(__file__).parent.parent.parent / "frontend" / "public" / "animation_vrma" / filename
-    if not vrma_path.exists():
-        return JSONResponse(status_code=404, content={"detail": f"VRMA file not found: {filename}"})
-    return FileResponse(
-        vrma_path,
-        media_type="model/gltf-binary",
-        headers={"Cache-Control": "public, max-age=3600"},
-    )
-
+    """Serve VRMA animation files with the correct MIME type."""
+    return _serve_asset(VRMA_DIR, filename, "VRMA file")
 
 @app.post("/animations/upload")
 async def upload_vrma_animation(file: UploadFile) -> dict:
@@ -579,18 +539,13 @@ async def upload_vrma_animation(file: UploadFile) -> dict:
     Accepts multipart/form-data with a ``file`` field and optional ``name``/``description``.
     Saves to ``frontend/public/animation_vrma/`` and updates ``animations.json``.
     """
-    import json as _json
-    import re
-    from pathlib import Path
-
-    from fastapi.responses import JSONResponse
 
     if not file.filename or not file.filename.lower().endswith(".vrma"):
         return JSONResponse(status_code=400, content={"detail": "Only .vrma files are accepted"})
 
     # Sanitize filename
     safe_name = re.sub(r"[^\w.\-]", "_", file.filename)
-    anim_dir = Path(__file__).parent.parent.parent / "frontend" / "public" / "animation_vrma"
+    anim_dir = VRMA_DIR
     anim_dir.mkdir(parents=True, exist_ok=True)
     dest = anim_dir / safe_name
 
@@ -610,7 +565,7 @@ async def upload_vrma_animation(file: UploadFile) -> dict:
     manifest_path = anim_dir / "animations.json"
     try:
         if manifest_path.exists():
-            manifest = _json.loads(manifest_path.read_text(encoding="utf-8"))
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         else:
             manifest = []
 
@@ -622,7 +577,7 @@ async def upload_vrma_animation(file: UploadFile) -> dict:
                 "description": "",
             })
             manifest_path.write_text(
-                _json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+                json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
                 encoding="utf-8",
             )
             logger.info("Updated animations.json with: %s", safe_name)
@@ -636,7 +591,6 @@ async def upload_vrma_animation(file: UploadFile) -> dict:
         "name": display_name,
     }
 
-
 @app.put("/animations/{animation_id}")
 async def update_animation_metadata(animation_id: str, body: dict) -> dict:
     """Update an animation's display name and/or description in the manifest.
@@ -644,20 +598,13 @@ async def update_animation_metadata(animation_id: str, body: dict) -> dict:
     Accepts: { "name": "New Name", "description": "When to use this animation." }
     Updates ``animations.json`` in place.
     """
-    import json as _json
-    from pathlib import Path
 
-    from fastapi.responses import JSONResponse
-
-    manifest_path = (
-        Path(__file__).parent.parent.parent
-        / "frontend" / "public" / "animation_vrma" / "animations.json"
-    )
+    manifest_path = VRMA_DIR / "animations.json"
     if not manifest_path.exists():
         return JSONResponse(status_code=404, content={"detail": "animations.json not found"})
 
     try:
-        manifest = _json.loads(manifest_path.read_text(encoding="utf-8"))
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     except Exception:
         return JSONResponse(status_code=500, content={"detail": "Failed to read animations.json"})
 
@@ -678,51 +625,42 @@ async def update_animation_metadata(animation_id: str, body: dict) -> dict:
         entry["description"] = str(body["description"])
 
     manifest_path.write_text(
-        _json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
+        json.dumps(manifest, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
     logger.info("Updated animation metadata: %s", animation_id)
     return {"status": "saved", "id": animation_id, "name": entry.get("name"), "description": entry.get("description")}
 
-
 # ── Conversation REST endpoints ─────────────────────────────────────────────
-
 
 @app.get("/conversations")
 async def api_list_conversations() -> list[dict]:
     """List all conversations, newest first."""
     return list_conversations()
 
-
 @app.get("/conversations/{conversation_id}")
 async def api_get_conversation(conversation_id: str) -> dict | None:
     """Get a conversation with its messages."""
     conv = get_conversation(conversation_id)
     if conv is None:
-        from fastapi.responses import JSONResponse
         return JSONResponse(status_code=404, content={"detail": "Conversation not found"})
     return conv
-
 
 @app.delete("/conversations/{conversation_id}")
 async def api_delete_conversation(conversation_id: str) -> dict:
     """Delete a conversation and all its messages."""
     deleted = delete_conversation(conversation_id)
     if not deleted:
-        from fastapi.responses import JSONResponse
         return JSONResponse(status_code=404, content={"detail": "Conversation not found"})
     return {"status": "deleted", "id": conversation_id}
-
 
 @app.get("/conversations/{conversation_id}/settings")
 async def get_convo_settings(conversation_id: str) -> dict:
     from app.conversation.settings import get_response_style
     return {"response_style": get_response_style(conversation_id)}
 
-
 @app.put("/conversations/{conversation_id}/settings")
 async def put_convo_settings(conversation_id: str, body: dict) -> dict:
-    from fastapi.responses import JSONResponse
     from app.conversation.settings import set_response_style, get_response_style
     try:
         if "response_style" in body:
@@ -731,9 +669,7 @@ async def put_convo_settings(conversation_id: str, body: dict) -> dict:
         return JSONResponse(status_code=422, content={"detail": str(e)})
     return {"status": "saved", "response_style": get_response_style(conversation_id)}
 
-
 # ── User Info endpoints ──────────────────────────────────────────────────────
-
 
 @app.get("/user-info")
 async def get_user_info() -> dict:
@@ -741,11 +677,9 @@ async def get_user_info() -> dict:
     from app.memory.user_info import get_global_user_info
     return {"fields": get_global_user_info()}
 
-
 @app.put("/user-info")
 async def put_user_info(body: dict) -> dict:
     """Set global default User Info fields. Body: {"fields": {key: value}}."""
-    from fastapi.responses import JSONResponse
     from app.memory.user_info import USER_INFO_FIELDS, set_user_info, get_global_user_info
 
     fields = body.get("fields", {})
@@ -754,7 +688,6 @@ async def put_user_info(body: dict) -> dict:
             return JSONResponse(status_code=422, content={"detail": f"Unknown field: {key}"})
         set_user_info(key, value)
     return {"status": "saved", "fields": get_global_user_info()}
-
 
 @app.get("/conversations/{conversation_id}/user-info")
 async def get_convo_user_info(conversation_id: str) -> dict:
@@ -765,11 +698,9 @@ async def get_convo_user_info(conversation_id: str) -> dict:
         "overrides": get_conversation_user_info(conversation_id),
     }
 
-
 @app.put("/conversations/{conversation_id}/user-info")
 async def put_convo_user_info(conversation_id: str, body: dict) -> dict:
     """Set per-conversation User Info overrides. null value clears the override."""
-    from fastapi.responses import JSONResponse
     from app.memory.user_info import (
         USER_INFO_FIELDS, set_user_info, clear_user_info_field, get_conversation_user_info,
     )
@@ -784,19 +715,15 @@ async def put_convo_user_info(conversation_id: str, body: dict) -> dict:
             set_user_info(key, value, conversation_id=conversation_id)
     return {"status": "saved", "overrides": get_conversation_user_info(conversation_id)}
 
-
 # ── Document endpoints ───────────────────────────────────────────────────────
 
 UPLOAD_DIR = Path(__file__).parent.parent / "data" / "uploads"
 ALLOWED_DOC_TYPES = {"pdf", "docx", "txt", "md"}
 MAX_UPLOAD_BYTES = 20 * 1024 * 1024   # 20 MB
 
-
 @app.post("/documents")
 async def upload_document(file: UploadFile) -> dict:
     """Upload a document; extraction+summarization run as a background task."""
-    import re
-    from fastapi.responses import JSONResponse
 
     if not file.filename:
         return JSONResponse(status_code=400, content={"detail": "Filename required"})
@@ -824,26 +751,21 @@ async def upload_document(file: UploadFile) -> dict:
 
     return {"status": "uploaded", "id": did, "filename": file.filename, "title": title}
 
-
 @app.get("/documents")
 async def list_documents_endpoint() -> dict:
     return {"documents": [d for d in knowledge_store.list_documents()]}
 
-
 @app.get("/documents/{document_id}")
 async def get_document_endpoint(document_id: int) -> dict:
-    from fastapi.responses import JSONResponse
     doc = knowledge_store.get_document(document_id)
     if not doc:
         return JSONResponse(status_code=404, content={"detail": "Not found"})
     return doc
 
-
 @app.delete("/documents/{document_id}")
 async def delete_document_endpoint(document_id: int) -> dict:
     knowledge_store.delete_document(document_id)
     return {"status": "deleted", "id": document_id}
-
 
 @app.put("/conversations/{conversation_id}/documents")
 async def set_active_documents_endpoint(conversation_id: str, body: dict) -> dict:
@@ -852,10 +774,18 @@ async def set_active_documents_endpoint(conversation_id: str, body: dict) -> dic
     knowledge_store.set_active_documents(conversation_id, selections)
     return {"status": "saved", "active": knowledge_store.get_active_documents(conversation_id)}
 
-
 @app.get("/conversations/{conversation_id}/documents")
 async def get_active_documents_endpoint(conversation_id: str) -> dict:
     return {"active": knowledge_store.get_active_documents(conversation_id)}
+
+def _palette_message(session: SessionState) -> dict:
+    """The emotion_palette payload — sent on character switch and on palette set."""
+    return {
+        "type": "emotion_palette",
+        "emotions": session.vrm_palette,
+        "has_wink": session.vrm_has_wink,
+        "has_blink": session.vrm_has_blink,
+    }
 
 
 @app.websocket("/ws")
@@ -886,12 +816,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                         "type": "character_changed",
                         "character": new_char.to_api_dict(),
                     })
-                    await websocket.send_json({
-                        "type": "emotion_palette",
-                        "emotions": session.vrm_palette,
-                        "has_wink": session.vrm_has_wink,
-                        "has_blink": session.vrm_has_blink,
-                    })
+                    await websocket.send_json(_palette_message(session))
                     logger.info("Character switched to: %s", new_char.name)
                 else:
                     await websocket.send_json({
@@ -904,12 +829,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 session.vrm_has_wink = data.get("has_wink", False)
                 session.vrm_has_blink = data.get("has_blink", False)
                 # Send back the confirmed palette to frontend
-                await websocket.send_json({
-                    "type": "emotion_palette",
-                    "emotions": session.vrm_palette,
-                    "has_wink": session.vrm_has_wink,
-                    "has_blink": session.vrm_has_blink,
-                })
+                await websocket.send_json(_palette_message(session))
 
             elif msg_type == "get_characters":
                 await websocket.send_json({
@@ -995,7 +915,9 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                     "type": "error",
                     "message": f"Unknown message type: {msg_type}",
                 })
-    except WebSocketDisconnect:
+    except (WebSocketDisconnect, RuntimeError):
+        # RuntimeError is "WebSocket is not connected" from receive_json()
+        # after the client has already gone away — same handling either way.
         logger.info("WebSocket client disconnected [%s]", session.character.id)
         # Only finalize if a conversation was actually created
         if session.conversation_created:
@@ -1004,18 +926,8 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
                 await finalize_session(session.session_id, session.user_id)
             except Exception as e:
                 logger.warning("Failed to finalize session %s: %s", session.session_id[:8], e)
-    except RuntimeError:
-        # "WebSocket is not connected" from receive_json() after client disconnected
-        logger.info("WebSocket client disconnected [%s]", session.character.id)
-        if session.conversation_created:
-            try:
-                update_conversation_count(session.session_id, session.user_id)
-                await finalize_session(session.session_id, session.user_id)
-            except Exception as e:
-                logger.warning("Failed to finalize session %s: %s", session.session_id[:8], e)
     except Exception as e:
         logger.error("WebSocket error: %s", e, exc_info=True)
-
 
 if __name__ == "__main__":
     import os

@@ -63,7 +63,7 @@ def get_ollama_llm(model: str = "qwen3:8b") -> ChatOpenAI:
     return ChatOpenAI(
         model=model,
         api_key="ollama",  # Ollama doesn't require a real key
-        base_url="http://localhost:11434/v1",
+        base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434").rstrip("/") + "/v1",
         streaming=True,
         max_tokens=8192,
     )
@@ -116,12 +116,6 @@ def get_llm_with_fallback() -> ChatOpenAI:
 
 
 # ── Streaming with fallback ─────────────────────────────────────────────────
-
-
-class RateLimitError(Exception):
-    """Raised when a provider returns a rate limit response."""
-    pass
-
 
 async def stream_with_fallback(
     messages: list[dict[str, Any]],
