@@ -58,7 +58,7 @@ Pick from landing page (`/`) → navigates to `/chat?character=id`. Switch via W
 
 - **Per-session state** — Each WS connection = one `SessionState` (active character + last-20 history + `session_id`). **Lazy**: no DB conversation row until the first chat message (`conversation_created`); disconnecting without chatting leaves no empty record. `prefix_dirty` (MD5 of voice+userinfo+knowledge) flags cache-cold turns → a cold-turn filler plays before the LLM stream ([conversation/fillers.py](backend/app/conversation/fillers.py)).
 - **Prompt assembler** — [context/assemble.py](backend/app/context/assemble.py) `assemble_system_prompt()` orders the prompt for Gemini prefix caching: **stable** (character + voice + user info + knowledge) vs **dynamic** (memory + rag). Memory block appended separately in `handle_text_chat`.
-- **Persistent memory** — 4-layer SQLite ([memory/](backend/app/memory/)): working msgs, session summaries (LLM on disconnect), semantic facts (rule-based extraction), episodic (keyword-triggered). Relevance-filtered (15-fact cap, 800 chars) before injection.
+- **Persistent memory** — 4-layer SQLite ([memory/](backend/app/memory/)): working msgs, session summaries (LLM on disconnect), semantic facts (LLM extraction, JP+EN), episodic (keyword-triggered). Relevance-filtered (15-fact cap, 800 chars) before injection.
 - **Document knowledge / RAG** — [knowledge/](backend/app/knowledge/): upload → `extract` → LLM `summarize` → `chunk` + `embed` → `store` → background `pipeline`. Retrieval modes: `summary` (stable prefix), `full` (budget-guarded stuffing), `rag` (`retriever.py` multi-query cosine, 0.30 threshold). Tables `documents` + `conversation_documents` + `document_chunks` + `conversation_settings`. Missing `GOOGLE_API_KEY` → rag degrades to summary-only.
 - **User info & response style** — [memory/user_info.py](backend/app/memory/user_info.py); 9 fields. Global defaults with per-conversation overrides. [conversation/settings.py](backend/app/conversation/settings.py) sets per-conversation `response_style` (concise/detailed).
 - **TTS per-character + pacing** — Each character JSON has `tts.model_name/sdp_ratio/length/style_weight` (baselines). [tts/emotion_modulation.py](backend/app/tts/emotion_modulation.py) + `emotion_modulation.json` apply per-emotion deltas (`length_add`, `sdp_add`, `style_mult`). Edit JSON or the frontend pacing panel (`GET/PUT /tts/pacing`, hot-reload). [tts/bert_vits.py](backend/app/tts/bert_vits.py) `EMOTION_STYLE_MAP` maps canonical emotions → TTS style names.
@@ -80,7 +80,7 @@ backend/app/
   tts/{bert_vits,emotion_modulation}.py
   pipeline/sentence_router.py       # per-sentence → TTS + WS dispatch
   conversation/{fillers,voice,settings}.py
-  memory/{database,store,extractor,prompt_builder,user_info,models}.py  # 4-layer + user info
+  memory/{database,store,extractor,fact_extraction,prompt_builder,user_info,models}.py
   knowledge/{extract,summarize,chunk,embeddings,retriever,budget,store,pipeline,prompt,models}.py
   characters/{__init__.py, *.json}  # 7 personas
   timing.py              # latency profiling (Timer class)
@@ -122,7 +122,8 @@ frontend/public/{vrm/models.json, animation_vrma/animations.json}
 - **Subtitles synced to TTS audio** — `audioChunk` drives visibility; clear ~3s after `onQueueEmpty`. Live component is `AvatarSubtitleBar.tsx` (`SubtitleOverlay` and its CSS are both gone).
 - **There is exactly one streaming path** — `handle_text_chat` → `_handle_plain_llm_mode`. The LangGraph agent mode (Spotify/Google Search tools, a 🛠 toggle) was removed 2026-09-09: it hardcoded Hana's prompt and bypassed memory, knowledge, user info and the VRM palette. If you add tools, build them into this pipeline rather than a second one.
 - **TTS style names are per voice model** — jvnv exposes Happy/Sad/Angry/Surprise/Neutral, but `amitaro` exposes `01/02/03/04` and `koharune-ami` uses Japanese names. `_resolve_style()` precedence: explicit override → character `tts.emotion_map` → global `EMOTION_STYLE_MAP` → character `tts.default_style` → `"Neutral"`. **A character on a non-jvnv model without an `emotion_map` speaks completely flat** (every emotion falls back to Neutral, warning-only). Set it in the character form's Voice section; unset emotions stay on Auto.
-- **Fact "relevance" is whitespace-token overlap** — `get_relevant_facts` ranks by word overlap, so Japanese input (no spaces) scores 0 across the board and it degrades to recency. Works, but don't trust it as semantic retrieval.
+- **Facts are bilingual, ranking is script-aware** — [memory/fact_extraction.py](backend/app/memory/fact_extraction.py) extracts via LLM every 10 logged messages over the 20-message window (watermark on `SessionState`, not `% 10` — an errored turn logs one message and would skip the cycle), plus a sweep in `finalize_session`. Each fact stores a canonical English `key_fact` (the dedupe key, so JP and EN converge on one row) and `said_as` (original phrasing, JP only). `get_relevant_facts` scores stopword-filtered whole words against `key_fact` always, character bigrams against `said_as` only when the message contains kana/kanji — **never ungate the bigrams**, they pollute English ranking on incidental substrings.
+- **⚠ Episodic memory is still English-only** — `_EPISODE_TRIGGER_WORDS` in [memory/extractor.py](backend/app/memory/extractor.py) is English keyword sets, and `episodic_memory` holds 0 rows. Known gap, deliberately out of scope for the 2026-09-09 fact work.
 - **Settings panels are mutually exclusive** — opening one closes the previous; they swap into the chat panel, avatar stays visible. Mic button is in `TextInput` (not under avatar), EN/JP toggle inline.
 
 ## Current LLM Models
@@ -137,6 +138,8 @@ frontend/public/{vrm/models.json, animation_vrma/animations.json}
 ## Recent Milestones
 
 Newest first. Full history: `git log`.
+
+- **2026-09-09**: Bilingual fact memory. `semantic_memory` had **0 rows** — the 13 fact regexes were English-only. Replaced with LLM extraction every 10 messages (+ session-end sweep), canonical English `key_fact` + `said_as` for the original phrasing, and script-aware ranking. Episodic memory has the same defect and remains unfixed.
 
 - **2026-09-09**: Maintainability pass. Removed 10 unreferenced frontend files (AnimationPanel/ModelSelector/TtsPacingPanel forks, CharacterSelector, EmotionMapEditor, UnsavedChangesModal, sentenceParser, components.css, Vite-template README) plus ~178 lines of orphaned CSS and dead backend symbols. `tsc -b` 18 errors → **0**. Fixed path traversal in `/vrm` + `/animation`. Batched `touch_episodes` (5 commits → 1 per turn). Added `frontend/src/lib/api.ts` as the single backend origin, fixing relative fetches that 404'd in production builds. Dropped langchain-community + playwright deps.
 
