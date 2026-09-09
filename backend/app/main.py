@@ -805,8 +805,7 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             if msg_type == "text":
                 logger.info("Text message [%s]: '%s'", session.character.id, str(data.get("text", ""))[:80])
                 tts = get_tts_engine()
-                use_agent = data.get("agent", False)
-                await handle_text_chat(websocket, data["text"], session, tts_engine=tts, use_agent=use_agent)
+                await handle_text_chat(websocket, data["text"], session, tts_engine=tts)
 
             elif msg_type == "switch_character":
                 character_id = data.get("character_id", "")

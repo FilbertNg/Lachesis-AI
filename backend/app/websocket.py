@@ -1,4 +1,4 @@
-"""WebSocket handler for text and audio chat with TTS and agent tool support.
+"""WebSocket handler for text chat with TTS.
 
 Each WebSocket connection maintains per-session state:
 - Active character (switchable mid-session)
@@ -234,9 +234,8 @@ async def handle_text_chat(
     user_message: str,
     session: SessionState,
     tts_engine: TTSEngine | None = None,
-    use_agent: bool = False,
 ) -> None:
-    """Handle a text chat message: send to LLM or agent, stream parsed sentences back.
+    """Handle a text chat message: stream the LLM response back as parsed sentences.
 
     Uses the session's character for the system prompt and the session's
     conversation history for memory. Logs all messages to persistent memory.
@@ -304,8 +303,8 @@ async def handle_text_chat(
     )
 
     logger.info(
-        "Text chat: character=%s, session=%s, message='%s', agent=%s",
-        character.name, session.session_id[:8], user_message[:80], use_agent,
+        "Text chat: character=%s, session=%s, message='%s'",
+        character.name, session.session_id[:8], user_message[:80],
     )
 
     # Set up sentence router if TTS is available
@@ -328,15 +327,10 @@ async def handle_text_chat(
 
     assistant_text = ""
     try:
-        if use_agent:
-            logger.info("Using agent mode (LangGraph)")
-            assistant_text = await _handle_agent_mode(websocket, user_message, session, router, timer=timer)
-        else:
-            logger.info("Using plain LLM mode")
-            assistant_text = await _handle_plain_llm_mode(
-                websocket, user_message, session, system_prompt, router,
-                timer=timer,
-            )
+        assistant_text = await _handle_plain_llm_mode(
+            websocket, user_message, session, system_prompt, router,
+            timer=timer,
+        )
         timer.mark("llm_complete")
 
         # Wait for all TTS tasks to complete
@@ -415,32 +409,3 @@ async def _handle_plain_llm_mode(
             yield chunk.content
 
     return await _stream_line_buffer(_content_iter(), websocket, router, timer=timer)
-
-
-async def _handle_agent_mode(
-    websocket: WebSocket,
-    user_message: str,  # noqa: ARG001 — used in _agent_content_iter closure
-    session: SessionState,
-    router: object | None,
-    timer: Timer | None = None,
-) -> str:
-    """Agent mode with LangGraph tool calling and conversation memory.
-
-    Returns the full assistant response text.
-    """
-    from app.agent.graph import stream_agent_response
-    from langchain_core.messages import AIMessage, HumanMessage
-
-    # Convert history to LangChain message objects (including assistant messages)
-    history_messages = []
-    for msg in session.get_messages():
-        if msg["role"] == "user":
-            history_messages.append(HumanMessage(content=msg["content"]))
-        elif msg["role"] == "assistant":
-            history_messages.append(AIMessage(content=msg["content"]))
-
-    async def _agent_content_iter():
-        async for text in stream_agent_response(user_message, conversation_history=history_messages):
-            yield text
-
-    return await _stream_line_buffer(_agent_content_iter(), websocket, router, timer=timer)

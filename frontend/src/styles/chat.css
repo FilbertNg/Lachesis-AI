@@ -74,27 +74,6 @@
   animation: pulse 1.5s infinite;
 }
 
-.agent-toggle {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 0.7rem;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.agent-toggle.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--bg);
-}
-
-.agent-toggle:hover {
-  border-color: var(--accent);
-}
-
 /* ── Character Selector ──────────────────────────────────────────────── */
 
 .character-selector {

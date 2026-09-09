@@ -83,7 +83,6 @@ backend/app/
   memory/{database,store,extractor,prompt_builder,user_info,models}.py  # 4-layer + user info
   knowledge/{extract,summarize,chunk,embeddings,retriever,budget,store,pipeline,prompt,models}.py
   characters/{__init__.py, *.json}  # 7 personas
-  agent/{graph,tools}.py            # LangGraph + Spotify/Google Search tools (see gotcha below)
   timing.py              # latency profiling (Timer class)
 backend/data/lachesis.db  # SQLite (gitignored runtime DB)
 
@@ -121,7 +120,7 @@ frontend/public/{vrm/models.json, animation_vrma/animations.json}
 - **`tsc -b`, not `tsc --noEmit`** — root tsconfig is a project-references solution. **`tsc -b` is clean; keep it that way** — a new error is a real error, not background noise.
 - **The Vite proxy only forwards `/vrm`** — needed because VRM model URLs go straight to `GLTFLoader` as root-relative paths and Vite's static server doesn't set `Content-Type` on `.vrm`. Everything else is absolute.
 - **Subtitles synced to TTS audio** — `audioChunk` drives visibility; clear ~3s after `onQueueEmpty`. Live component is `AvatarSubtitleBar.tsx` (`SubtitleOverlay` and its CSS are both gone).
-- **⚠ Agent mode bypasses the character system** — the 🛠 toggle routes through `agent/graph.py`, which builds its prompt from `llm/prompt.py::SYSTEM_PROMPT`, a constant evaluated at import time from **hana**. With it on, every character answers as Hana, with no memory, knowledge, user info, response style or VRM palette. `handle_text_chat` also assembles (and discards) the full prompt on agent turns. Unresolved — do not assume this path mirrors plain LLM mode.
+- **There is exactly one streaming path** — `handle_text_chat` → `_handle_plain_llm_mode`. The LangGraph agent mode (Spotify/Google Search tools, a 🛠 toggle) was removed 2026-09-09: it hardcoded Hana's prompt and bypassed memory, knowledge, user info and the VRM palette. If you add tools, build them into this pipeline rather than a second one.
 - **`tts.emotion_map` is written but never read** — `characters/__init__.py` stamps a default into every saved character; nothing consumes it. The live mapping is `bert_vits.py::EMOTION_STYLE_MAP` plus `emotion_modulation.json`.
 - **Fact "relevance" is whitespace-token overlap** — `get_relevant_facts` ranks by word overlap, so Japanese input (no spaces) scores 0 across the board and it degrades to recency. Works, but don't trust it as semantic retrieval.
 - **Settings panels are mutually exclusive** — opening one closes the previous; they swap into the chat panel, avatar stays visible. Mic button is in `TextInput` (not under avatar), EN/JP toggle inline.

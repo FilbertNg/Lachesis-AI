@@ -100,8 +100,6 @@ export function ChatPage() {
     setManualModelOverride(false);
   }, [activeCharacter?.id]);
 
-  // Agent mode toggle
-  const [useAgent, setUseAgent] = useState(false);
 
   // Test animation from AnimationPanel (dispatched via custom event)
   const [testAnimation, setTestAnimation] = useState<string | null>(null);
@@ -149,9 +147,9 @@ export function ChatPage() {
 
   const handleSend = useCallback(
     (text: string) => {
-      sendText(text, useAgent);
+      sendText(text);
     },
-    [sendText, useAgent],
+    [sendText],
   );
 
   const charColor = activeCharacter?.color || "#7c3aed";
@@ -231,13 +229,6 @@ export function ChatPage() {
                 ✏️
               </button>
             )}
-            <button
-              className={`agent-toggle ${useAgent ? "active" : ""}`}
-              onClick={() => setUseAgent(!useAgent)}
-              title={useAgent ? "Agent mode ON" : "Agent mode OFF"}
-            >
-              🛠 {useAgent ? "ON" : "OFF"}
-            </button>
           </div>
         </header>
 
