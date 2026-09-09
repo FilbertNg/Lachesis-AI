@@ -133,13 +133,28 @@ def ensure_schema_migrations() -> None:
 
 - [ ] **Step 5: Call it from `init_db`**
 
-In `backend/app/memory/database.py`, find `def init_db(...)`. After the line that calls `_db.connect()` (or whatever establishes the connection and runs the schema scripts), add:
+In `backend/app/memory/database.py`, `init_db` currently reads:
 
 ```python
-    ensure_schema_migrations()
+def init_db(db_path: Path | str | None = None) -> MemoryDatabase:
+    """Initialize the global database (call once at app startup)."""
+    global _db
+    if _db is not None:
+        _db.close()
+    _db = MemoryDatabase(db_path)
+    _db.connect()
+    return _db
 ```
 
-Read the existing `init_db` body first and place the call after the schema/seed scripts have run, before the `return`.
+Add the migration call between `_db.connect()` and `return _db`:
+
+```python
+    _db.connect()
+    ensure_schema_migrations()
+    return _db
+```
+
+`connect()` runs `_SCHEMA_SQL` and `_SEED_SQL`, so the tables exist by this point.
 
 - [ ] **Step 6: Run the tests to verify they pass**
 
@@ -370,7 +385,7 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
   - `app.memory.fact_extraction.EXTRACTION_WINDOW: int` (= 20)
   - `app.memory.fact_extraction.has_japanese(text: str) -> bool`
   - `app.memory.fact_extraction.parse_facts_response(content: str) -> list[dict]`
-  - `async app.memory.fact_extraction.extract_facts_llm(session_id: str, user_id: int = 1) -> int` — returns the number of facts stored; never raises.
+  - `async app.memory.fact_extraction.extract_facts_llm(session_id: str, user_id: int = 1) -> int | None` — returns the number of facts stored on success (0 means 'nothing worth remembering'), or `None` when the call itself failed. Never raises. The None/0 distinction is what lets the Task 6 watermark advance only on success.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -494,13 +509,22 @@ class TestExtractFactsLLM:
         assert n == 1
         assert get_all_facts()[0].key_fact == "Lives in Jakarta"
 
-    async def test_llm_failure_returns_zero_and_does_not_raise(self, tmp_db):
+    async def test_llm_failure_returns_none_and_does_not_raise(self, tmp_db):
+        """None, not 0 — the caller must be able to tell failure from 'no facts'."""
         from app.memory.fact_extraction import extract_facts_llm
 
         _seed_messages("s1", [("user", "hi"), ("assistant", "hello")])
         fake = MagicMock()
         fake.ainvoke = AsyncMock(side_effect=RuntimeError("provider down"))
         with patch("app.llm.provider.get_llm", return_value=fake):
+            assert await extract_facts_llm("s1") is None
+
+    async def test_no_facts_found_returns_zero_not_none(self, tmp_db):
+        """An empty result is a successful pass — the watermark should advance."""
+        from app.memory.fact_extraction import extract_facts_llm
+
+        _seed_messages("s1", [("user", "hi"), ("assistant", "hello")])
+        with _mock_llm("[]"):
             assert await extract_facts_llm("s1") == 0
 
     async def test_skips_when_too_few_messages(self, tmp_db):
@@ -639,11 +663,15 @@ def _clean(item: dict[str, Any]) -> tuple[str, str, str | None] | None:
 async def extract_facts_llm(
     session_id: str,
     user_id: int = DEFAULT_USER_ID,
-) -> int:
+) -> int | None:
     """Extract facts from the recent window and store them.
 
-    Returns the number of facts stored. Never raises — this runs in a
-    background task, and a failure is retried by the next overlapping window.
+    Returns the number of facts stored, or None if the call failed. The
+    distinction matters: 0 means "nothing worth remembering" (a success), so
+    the caller can advance its watermark; None means the window was never
+    processed and must be retried.
+
+    Never raises — this runs in a background task.
     """
     try:
         messages = get_recent_messages(
@@ -689,20 +717,20 @@ async def extract_facts_llm(
 
     except Exception as e:
         logger.warning("Fact extraction failed for session %s: %s", session_id[:8], e)
-        return 0
+        return None
 ```
 
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `cd backend && uv run pytest tests/test_fact_extraction.py -v`
-Expected: PASS — 18 passed (2 schema + 4 persistence + 12 extraction).
+Expected: PASS — 19 passed (2 schema + 4 persistence + 13 extraction).
 
 Note on the mock target: `extract_facts_llm` does `from app.llm.provider import get_llm` **inside** the function body, so patching `app.llm.provider.get_llm` (the definition site) is correct. Patching `app.memory.fact_extraction.get_llm` would fail — the name is never bound at module level.
 
 - [ ] **Step 5: Run the full suite**
 
 Run: `cd backend && uv run pytest -q`
-Expected: `145 passed`.
+Expected: `146 passed`.
 
 - [ ] **Step 6: Commit**
 
@@ -812,6 +840,11 @@ Expected: FAIL — the three `TestJapaneseRanking` tests fail because Japanese m
 In `backend/app/memory/store.py`, replace `get_relevant_facts` with:
 
 ```python
+# A whole-word hit is worth more than any number of incidental bigram hits,
+# so word matches always outrank bigram-only matches.
+_WORD_MATCH_WEIGHT = 10
+
+
 def _bigrams(text: str) -> set[str]:
     """Character bigrams, whitespace stripped. Japanese has no word breaks."""
     t = "".join(ch for ch in text.lower() if not ch.isspace())
@@ -854,7 +887,7 @@ def get_relevant_facts(
         bigram_hits = 0
         if msg_bigrams and fact.said_as:
             bigram_hits = len(msg_bigrams & _bigrams(fact.said_as))
-        return (word_hits * 10 + bigram_hits, fact.updated_at or "")
+        return (word_hits * _WORD_MATCH_WEIGHT + bigram_hits, fact.updated_at or "")
 
     scored = sorted(all_facts, key=_score, reverse=True)
     return scored[:limit]
@@ -868,7 +901,7 @@ Expected: PASS — 9 passed.
 - [ ] **Step 5: Run the full suite**
 
 Run: `cd backend && uv run pytest -q`
-Expected: `154 passed`.
+Expected: `155 passed`.
 
 - [ ] **Step 6: Commit**
 
@@ -961,7 +994,7 @@ Expected: PASS — 11 passed.
 - [ ] **Step 5: Run the full suite**
 
 Run: `cd backend && uv run pytest -q`
-Expected: `156 passed`.
+Expected: `157 passed`.
 
 - [ ] **Step 6: Commit**
 
@@ -1026,6 +1059,36 @@ class TestExtractionTrigger:
         from app.websocket import SessionState
 
         assert SessionState().last_fact_extraction_count == 0
+
+
+@pytest.mark.asyncio
+class TestWatermarkAdvancement:
+    async def test_watermark_holds_when_extraction_fails(self, tmp_db):
+        """A failed call must leave the watermark so the next turn retries."""
+        from app.websocket import SessionState, _run_extraction
+
+        session = SessionState()
+        session.session_id = "s1"
+        _seed_messages("s1", [("user", f"m{i}") for i in range(12)])
+
+        fake = MagicMock()
+        fake.ainvoke = AsyncMock(side_effect=RuntimeError("provider down"))
+        with patch("app.llm.provider.get_llm", return_value=fake):
+            await _run_extraction("m11", "reply", session)
+
+        assert session.last_fact_extraction_count == 0
+
+    async def test_watermark_advances_on_empty_but_successful_extraction(self, tmp_db):
+        from app.websocket import SessionState, _run_extraction
+
+        session = SessionState()
+        session.session_id = "s1"
+        _seed_messages("s1", [("user", f"m{i}") for i in range(12)])
+
+        with _mock_llm("[]"):
+            await _run_extraction("m11", "reply", session)
+
+        assert session.last_fact_extraction_count == 12
 ```
 
 - [ ] **Step 2: Run the tests to verify they fail**
@@ -1088,7 +1151,9 @@ async def _run_extraction(
         count = get_session_message_count(session_id, user_id)
         if should_extract_facts(count, session.last_fact_extraction_count):
             stored = await extract_facts_llm(session_id, user_id)
-            if stored >= 0:
+            # None means the call failed and the window was never processed —
+            # leave the watermark so the next turn retries it. 0 is a success.
+            if stored is not None:
                 session.last_fact_extraction_count = count
     except Exception as e:
         logger.warning("Fact extraction failed: %s", e)
@@ -1171,7 +1236,7 @@ Expected: no hits for the bare `extract_facts` (only `extract_facts_llm`). Fix a
 - [ ] **Step 9: Run the full suite**
 
 Run: `cd backend && uv run pytest -q`
-Expected: `160 passed`. (Verified: no existing test imports `extract_facts`, so deleting it removes none.)
+Expected: `163 passed`. (Verified: no existing test imports `extract_facts`, so deleting it removes none.)
 
 - [ ] **Step 10: Verify the app still imports**
 
@@ -1268,12 +1333,12 @@ In `backend/app/memory/extractor.py`, in `finalize_session`, immediately after t
 - [ ] **Step 4: Run the tests to verify they pass**
 
 Run: `cd backend && uv run pytest tests/test_fact_extraction.py -v`
-Expected: PASS — 24 passed.
+Expected: PASS — 27 passed.
 
 - [ ] **Step 5: Run the full suite**
 
 Run: `cd backend && uv run pytest -q`
-Expected: `162 passed`.
+Expected: `165 passed`.
 
 - [ ] **Step 6: Commit**
 
@@ -1371,7 +1436,7 @@ Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>"
 - [ ] **Step 1: Full suite**
 
 Run: `cd backend && uv run pytest -q`
-Expected: `162 passed`.
+Expected: `165 passed`.
 
 - [ ] **Step 2: Confirm the migration applies to the real database**
 
@@ -1462,6 +1527,6 @@ No gaps.
 - `SemanticFact.said_as: str | None` — defined Task 2, read in Tasks 4 and 5.
 - `VALID_CATEGORIES` lives in `models.py` (Task 2) and is imported by `fact_extraction.py` (Task 3) — no circular import, since `models.py` imports nothing from the package.
 - Test counts chain consistently: 127 (baseline, verified) → 129 (T1 +2) → 133 (T2 +4)
-  → 145 (T3 +12) → 154 (T4 +9) → 156 (T5 +2) → 160 (T6 +4) → 162 (T7 +2).
+  → 146 (T3 +13) → 155 (T4 +9) → 157 (T5 +2) → 163 (T6 +6) → 165 (T7 +2).
   Verified that no existing test imports `extract_facts`, so Task 6's deletion
   removes none.
