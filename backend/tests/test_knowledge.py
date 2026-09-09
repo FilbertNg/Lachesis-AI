@@ -145,12 +145,6 @@ class TestKnowledgeStore:
         delete_document(did)
         assert get_active_documents("convA") == []   # cascade removed the activation
 
-    def test_default_mode_by_category(self, tmp_db):
-        from app.knowledge.store import create_document, default_retrieval_mode
-        did_world = create_document(filename="w.txt", title="W", doc_type="txt", category="worldbuilding", file_path="/tmp/w")
-        did_teach = create_document(filename="t.txt", title="T", doc_type="txt", category="teaching", file_path="/tmp/t")
-        assert default_retrieval_mode(did_world) == "summary"
-        assert default_retrieval_mode(did_teach) in ("full", "rag")  # Phase 3 picks; Phase 2 uses summary
 
     def test_set_and_get_active_documents(self, tmp_db):
         from app.knowledge.store import create_document, set_active_documents, get_active_documents
@@ -235,22 +229,6 @@ class TestDocumentEndpoints:
         await delete_document_endpoint(did)
         listing = await list_documents_endpoint()
         assert listing["documents"] == []
-
-
-class TestSummaryBlock:
-    def test_builds_block_from_active_summaries(self, tmp_db):
-        from app.knowledge.store import create_document, update_document, set_active_documents
-        from app.knowledge.prompt import build_summary_block
-        did = create_document(filename="a.txt", title="Algorithms", doc_type="txt", category="teaching", file_path="/tmp/a")
-        update_document(did, summary="Greedy algorithms pick locally optimal steps.", status="ready")
-        set_active_documents("convA", [{"document_id": did, "retrieval_mode": "summary"}])
-        block = build_summary_block("convA")
-        assert "Algorithms" in block
-        assert "Greedy algorithms" in block
-
-    def test_empty_when_nothing_ready(self, tmp_db):
-        from app.knowledge.prompt import build_summary_block
-        assert build_summary_block("convA") == ""
 
 
 class TestPhase3Schema:

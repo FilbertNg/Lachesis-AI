@@ -84,13 +84,6 @@ def delete_document(document_id: int, user_id: int = DEFAULT_USER_ID) -> bool:
     return cur.rowcount > 0
 
 
-def default_retrieval_mode(document_id: int) -> str:
-    db = get_db()
-    row = db.query_one("SELECT category FROM documents WHERE id=?", (document_id,))
-    category = row["category"] if row else "other"
-    return _CATEGORY_DEFAULT_MODE.get(category, "summary")
-
-
 # ── Per-conversation activation ──────────────────────────────────────────────
 
 

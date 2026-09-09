@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import pytest
 
-from app.llm.provider import get_llm, get_llm_with_fallback, stream_with_fallback
+from app.llm.provider import get_llm, stream_with_fallback
 
 
 class TestGetLLM:
@@ -61,27 +61,6 @@ class TestGetLLM:
         ):
             llm = get_llm()
             assert llm is not None
-
-
-class TestGetLLMWithFallback:
-    """Tests for get_llm_with_fallback (exception-handling fallback)."""
-
-    def test_falls_back_on_provider_failure(self) -> None:
-        """Should try next provider if the first one fails during construction."""
-        with patch.dict(
-            os.environ,
-            {
-                "OPENROUTER_API_KEY": "bad-key",
-                "GROQ_API_KEY": "good-key",
-            },
-            clear=False,
-        ):
-            with patch(
-                "app.llm.provider.get_openrouter_llm",
-                side_effect=Exception("connection failed"),
-            ):
-                llm = get_llm_with_fallback()
-                assert llm is not None
 
 
 class TestStreamWithFallback:

@@ -94,27 +94,6 @@ def get_llm() -> ChatOpenAI:
     return get_ollama_llm()
 
 
-def get_llm_with_fallback() -> ChatOpenAI:
-    """Get LLM with automatic fallback on failure.
-
-    Tries each provider in order, catching exceptions and moving to the next.
-    Falls back to Ollama if all cloud providers fail.
-    """
-    for env_var, name, factory in PROVIDER_CHAIN:
-        api_key = os.getenv(env_var)
-        if not api_key:
-            continue
-        try:
-            logger.info("Trying LLM provider: %s", name)
-            return factory()
-        except Exception:
-            logger.warning("Provider %s failed, trying next", name)
-            continue
-
-    logger.warning("All cloud providers failed, falling back to Ollama")
-    return get_ollama_llm()
-
-
 # ── Streaming with fallback ─────────────────────────────────────────────────
 
 async def stream_with_fallback(
