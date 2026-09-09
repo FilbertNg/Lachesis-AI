@@ -45,7 +45,7 @@ JSON profiles in [backend/app/characters/](backend/app/characters/). Create new 
 | ID | Name | Persona | Voice | TTS |
 |----|------|---------|-------|-----|
 | `yuki` | 雪 白銀 — Gentle Scholar | Introverted, poetic, polite 標準語 | Soft, slow | jvnv-F2-jp |
-| `hana` | 花 木下 — Sunny Chef | Energetic, Kansai dialect, food metaphors | Fast, expressive | jvnv-F1-jp |
+| `hana` | 花 木下 — Sunny Chef | Energetic, Kansai dialect, food metaphors | Fast, expressive | jvnv-F2-jp |
 | `ren` | 蓮 朝倉 — Wandering Ronin | Stoic, terse masculine speech, dry humor | Deep, calm | jvnv-M1-jp |
 | `the-herta` | マダム・ヘルタ — Cosmic Genius | Imperious, vain Genius Society #83; canon tsundere | Bright, smug | jvnv-F1-jp |
 | `carlotta` | カルロッタ — The Opal Strategist (WuWa) | Elegant Montelli art-investor / hidden "executor"; openly captivated, flirtatious | Refined, expressive | jvnv-F1-jp |
@@ -121,7 +121,7 @@ frontend/public/{vrm/models.json, animation_vrma/animations.json}
 - **The Vite proxy only forwards `/vrm`** — needed because VRM model URLs go straight to `GLTFLoader` as root-relative paths and Vite's static server doesn't set `Content-Type` on `.vrm`. Everything else is absolute.
 - **Subtitles synced to TTS audio** — `audioChunk` drives visibility; clear ~3s after `onQueueEmpty`. Live component is `AvatarSubtitleBar.tsx` (`SubtitleOverlay` and its CSS are both gone).
 - **There is exactly one streaming path** — `handle_text_chat` → `_handle_plain_llm_mode`. The LangGraph agent mode (Spotify/Google Search tools, a 🛠 toggle) was removed 2026-09-09: it hardcoded Hana's prompt and bypassed memory, knowledge, user info and the VRM palette. If you add tools, build them into this pipeline rather than a second one.
-- **`tts.emotion_map` is written but never read** — `characters/__init__.py` stamps a default into every saved character; nothing consumes it. The live mapping is `bert_vits.py::EMOTION_STYLE_MAP` plus `emotion_modulation.json`.
+- **TTS style names are per voice model** — jvnv exposes Happy/Sad/Angry/Surprise/Neutral, but `amitaro` exposes `01/02/03/04` and `koharune-ami` uses Japanese names. `_resolve_style()` precedence: explicit override → character `tts.emotion_map` → global `EMOTION_STYLE_MAP` → character `tts.default_style` → `"Neutral"`. **A character on a non-jvnv model without an `emotion_map` speaks completely flat** (every emotion falls back to Neutral, warning-only). Set it in the character form's Voice section; unset emotions stay on Auto.
 - **Fact "relevance" is whitespace-token overlap** — `get_relevant_facts` ranks by word overlap, so Japanese input (no spaces) scores 0 across the board and it degrades to recency. Works, but don't trust it as semantic retrieval.
 - **Settings panels are mutually exclusive** — opening one closes the previous; they swap into the chat panel, avatar stays visible. Mic button is in `TextInput` (not under avatar), EN/JP toggle inline.
 

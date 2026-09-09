@@ -116,14 +116,32 @@ class TTSEngine:
         return self._available_styles
 
     def _resolve_style(
-        self, emotion: str, style: str | None = None, available: list[str] | None = None,
+        self,
+        emotion: str,
+        style: str | None = None,
+        available: list[str] | None = None,
+        emotion_map: dict[str, str] | None = None,
+        default_style: str | None = None,
     ) -> str:
-        """Resolve emotion to a valid style name.
+        """Resolve an emotion to a style name valid for this voice model.
 
-        Falls back to DEFAULT_STYLE if the mapped style isn't available.
-        If DEFAULT_STYLE also isn't available, uses the first available style.
+        Style names are model-specific: the jvnv models expose
+        Happy/Sad/Angry/Surprise/Neutral, but amitaro exposes 01/02/03/04
+        and koharune-ami uses Japanese names. EMOTION_STYLE_MAP only
+        describes the jvnv family, so a character on any other model needs
+        its own ``tts.emotion_map`` — otherwise every emotion falls back to
+        Neutral and the character is silently flat.
+
+        Precedence: explicit override → character map → global map →
+        character default → module default.
         """
-        target = style or EMOTION_STYLE_MAP.get(emotion, DEFAULT_STYLE)
+        target = (
+            style
+            or (emotion_map or {}).get(emotion)
+            or EMOTION_STYLE_MAP.get(emotion)
+            or default_style
+            or DEFAULT_STYLE
+        )
 
         if not available:
             return target
@@ -131,16 +149,17 @@ class TTSEngine:
         if target in available:
             return target
 
-        # Fallback chain: DEFAULT_STYLE → first available
-        if DEFAULT_STYLE in available:
-            logger.warning(
-                "TTS style '%s' not available for model '%s', falling back to '%s'. "
-                "Available: %s",
-                target, self.model, DEFAULT_STYLE, available,
-            )
-            return DEFAULT_STYLE
+        # Fallback chain: character default → DEFAULT_STYLE → first available
+        for candidate in (default_style, DEFAULT_STYLE):
+            if candidate and candidate in available:
+                logger.warning(
+                    "TTS style '%s' not available for model '%s', falling back to '%s'. "
+                    "Available: %s",
+                    target, self.model, candidate, available,
+                )
+                return candidate
 
-        fallback = available[0] if available else "Neutral"
+        fallback = available[0]
         logger.warning(
             "TTS style '%s' and default '%s' not available for model '%s', "
             "falling back to '%s'. Available: %s",
@@ -165,6 +184,8 @@ class TTSEngine:
         sdp_ratio: float = 0.2,
         length: float = 1.0,
         style_weight: float = 1.0,
+        emotion_map: dict[str, str] | None = None,
+        default_style: str | None = None,
     ) -> bytes:
         """Synthesize Japanese text to WAV audio bytes.
 
@@ -172,6 +193,8 @@ class TTSEngine:
             text: Japanese text to synthesize.
             emotion: Emotion tag (happy, sad, thinking, angry, surprise, shy, neutral).
             style: Override style name. If None, derived from emotion.
+            emotion_map: Character's emotion→style map, tried before the global map.
+            default_style: Character's fallback style when nothing else resolves.
             sdp_ratio: SDP ratio (0.0-1.0). Higher = more expressive, less stable.
             length: Speech length/speed multiplier. 1.0 = normal speed.
             style_weight: Style intensity multiplier. 0.5=subtle, 1.0=normal, 2.0=exaggerated.
@@ -188,7 +211,10 @@ class TTSEngine:
 
         # Resolve style early using cached available styles
         available = await self._fetch_available_styles()
-        style_name = self._resolve_style(emotion, style, available)
+        style_name = self._resolve_style(
+            emotion, style, available,
+            emotion_map=emotion_map, default_style=default_style,
+        )
         _resolve_ms = (_time.perf_counter() - _t0) * 1000
 
         client = await self._get_client()
@@ -246,6 +272,8 @@ class TTSEngine:
         sdp_ratio: float = 0.2,
         length: float = 1.0,
         style_weight: float = 1.0,
+        emotion_map: dict[str, str] | None = None,
+        default_style: str | None = None,
     ) -> bytes:
         """Synthesize text with growing context for better prosody.
 
@@ -268,6 +296,7 @@ class TTSEngine:
         return await self.synthesize(
             text, emotion=emotion,
             sdp_ratio=sdp_ratio, length=length, style_weight=style_weight,
+            emotion_map=emotion_map, default_style=default_style,
         )
 
     async def close(self) -> None:

@@ -36,6 +36,8 @@ export interface CharacterFormData {
   tts: {
     model_name: string;
     default_style: string;
+    /** Emotion to model-specific style name. Empty means use the built-in mapping. */
+    emotion_map: Record<string, string>;
     sdp_ratio: number;
     length: number;
     style_weight: number;
@@ -79,6 +81,7 @@ const DEFAULT_FORM: CharacterFormData = {
   tts: {
     model_name: "jvnv-F1-jp",
     default_style: "Neutral",
+    emotion_map: {},
     sdp_ratio: 0.2,
     length: 1.0,
     style_weight: 1.0,
@@ -122,7 +125,9 @@ function cloneForm(f: CharacterFormData): CharacterFormData {
     likes: [...f.likes],
     dislikes: [...f.dislikes],
     relationship: { ...f.relationship },
-    tts: { ...f.tts },
+    // Characters saved before emotion_map existed have no key — normalise to {}
+    // so the editor always has an object to work with.
+    tts: { ...f.tts, emotion_map: { ...(f.tts.emotion_map ?? {}) } },
     vrm: { ...f.vrm },
     display: { ...f.display },
   };
