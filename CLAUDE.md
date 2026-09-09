@@ -6,7 +6,7 @@
 > Call me **"Lachesis"** at the start of every reply — keep it natural.
 > Prefer **parallel workflows**; avoid sequential sub-agent chains (too slow).
 
-**Last updated**: 2026-06-16
+**Last updated**: 2026-09-09
 
 ## What Is This
 
@@ -64,7 +64,7 @@ Pick from landing page (`/`) → navigates to `/chat?character=id`. Switch via W
 - **TTS per-character + pacing** — Each character JSON has `tts.model_name/sdp_ratio/length/style_weight` (baselines). [tts/emotion_modulation.py](backend/app/tts/emotion_modulation.py) + `emotion_modulation.json` apply per-emotion deltas (`length_add`, `sdp_add`, `style_mult`). Edit JSON or the frontend pacing panel (`GET/PUT /tts/pacing`, hot-reload). [tts/bert_vits.py](backend/app/tts/bert_vits.py) `EMOTION_STYLE_MAP` maps canonical emotions → TTS style names.
 - **VRM-driven emotion palette** — On model load `buildExpressionMap(vrm)` detects available expressions → frontend sends `vrm_palette` → backend builds a dynamic LLM prompt listing only emotions the VRM can show. Canonical: `happy sad angry surprise neutral playful relaxed`. Not all models support all (e.g. only some have Surprised).
 - **VRM avatar** ([lib/vrm.ts](frontend/src/lib/vrm.ts)) — `@pixiv/three-vrm` via Three.js. `VRMUtils.rotateVRM0()` auto-fixes VRM 0.x orientation. **Viseme lip sync** (A,I,U,E,O) via kana→vowel extraction ([lib/viseme.ts](frontend/src/lib/viseme.ts)) — zero latency, fires before audio arrives. Programmatic idle (breathing/sway). **Expression envelope** (`updateFace` per frame): emotion + `closing_eyes` follow a 1s fade-in → hold → 1s fade-out curve synced to TTS duration (duration from `onPlaybackStart`). **Actions** via `ACTION:` field: `wink` (left eye `Blink_L`, 0.5s eased one-shot) + `closing_eyes` (both eyes held shut = thinking pose). Frame-driven eased auto-blink, pauses during VRMA + closing_eyes. Mouth deterministically closes on TTS done.
-- **VRMA animations** ([lib/vrmAnimation.ts](frontend/src/lib/vrmAnimation.ts)) — `three-vrm-animation` loads `.vrma` for full-body gestures, retargeted per VRM. LLM triggers via `ANIM:id`. Idle + blink pause during VRMA; expressions/lip sync continue. Upload via `AnimationPanel.tsx`. Manifest: [animation_vrma/animations.json](frontend/public/animation_vrma/animations.json).
+- **VRMA animations** ([lib/vrmAnimation.ts](frontend/src/lib/vrmAnimation.ts)) — `three-vrm-animation` loads `.vrma` for full-body gestures, retargeted per VRM. LLM triggers via `ANIM:id`. Idle + blink pause during VRMA; expressions/lip sync continue. Upload via `AnimationPanelContent.tsx`. Manifest: [animation_vrma/animations.json](frontend/public/animation_vrma/animations.json).
 - **Streaming sentence protocol** — One line per sentence: `EMO:happy|ACTION:wink|ANIM:greeting|JP:…|EN:…`. `ACTION:`/`ANIM:` optional (legacy `WINK:`→`wink`). Parsed by [llm/parser.py](backend/app/llm/parser.py) (`try_recover_partial()` for truncated responses), dispatched by [pipeline/sentence_router.py](backend/app/pipeline/sentence_router.py).
 - **Character prompt** — [llm/prompt.py](backend/app/llm/prompt.py) `build_system_prompt()` fills `PROMPT_TEMPLATE` (actor-script framing + few-shot `example_dialogue` + `personality.frame`).
 - **Settings / character creation** — Animations / Models / Voice & Display / Knowledge & Profile panels swap into chat space (mutually exclusive; avatar stays visible). Build characters via `/create` ([pages/CharacterCreatePage.tsx](frontend/src/pages/CharacterCreatePage.tsx), [components/CharacterForm/](frontend/src/components/CharacterForm/)).
@@ -83,7 +83,7 @@ backend/app/
   memory/{database,store,extractor,prompt_builder,user_info,models}.py  # 4-layer + user info
   knowledge/{extract,summarize,chunk,embeddings,retriever,budget,store,pipeline,prompt,models}.py
   characters/{__init__.py, *.json}  # 7 personas
-  agent/{graph,tools}.py            # LangGraph + Spotify/Google Search tools
+  agent/{graph,tools}.py            # LangGraph + Spotify/Google Search tools (see gotcha below)
   timing.py              # latency profiling (Timer class)
 backend/data/lachesis.db  # SQLite (gitignored runtime DB)
 
@@ -91,12 +91,12 @@ frontend/src/
   App.tsx  pages/{CharacterSelectPage,CharacterCreatePage,ChatPage}.tsx
   components/
     VRMCanvas.tsx AvatarSubtitleBar.tsx AudioPlayer.tsx ChatBox.tsx TextInput.tsx
-    {AnimationPanel,ModelSelector,VoiceDisplayPanel,KnowledgePanel,TtsPacingPanel}*.tsx + *Content.tsx
-    SettingsOverlay.tsx UnsavedChangesModal.tsx ErrorBoundary.tsx ConversationSidebar.tsx
+    {AnimationPanel,ModelSelector}Content.tsx VoiceDisplayPanel.tsx KnowledgePanel.tsx
+    SettingsOverlay.tsx ErrorBoundary.tsx ConversationSidebar.tsx
     CharacterForm/  UserInfoForm.tsx DocumentsTab.tsx
   hooks/{useWebSocket,useModels,useSettingsPanel,useUserInfo,useDocuments,
          useSubtitleSettings,useResponseStyle,usePacingSettings,useCharacterCreate,useSpeechRecognition}.ts
-  lib/{vrm,vrmAnimation,viseme,sentenceParser}.ts
+  lib/{api,vrm,vrmAnimation,viseme}.ts   # api.ts = the only backend origin
   styles/*.css           # modularized: variables, base, avatar, chat, settings, knowledge, ...
   types.ts
 frontend/public/{vrm/models.json, animation_vrma/animations.json}
@@ -117,10 +117,13 @@ frontend/public/{vrm/models.json, animation_vrma/animations.json}
 - **TTS uses `model_name`** — NOT `model_id=0`. Models endpoint is `/models/info` on the Docker server (backend proxy `GET /tts/models`); healthcheck uses `/models/info` (NOT `/models`, 404s). Character form auto-detects models, falls back to text input offline.
 - **OpenJTalk dict baked at build** — pyopenjtalk lazily downloads `open_jtalk_dic_utf_8-1.11`; an interrupted runtime extract leaves a partial dict (missing `char.bin`/`unk.dic`) → permanent `Failed to initialize Mecab` crash loop, with the real error hidden (worker stderr→DEVNULL → you only see `ConnectionClosedException: 接続が閉じられました`). [tts-server/Dockerfile](tts-server/Dockerfile) pre-fetches + verifies at build (fails if incomplete).
 - **Backend port** — `VITE_BACKEND_PORT` in root `.env`; both sides read it.
-- **`.env.example` still has dead `WHISPER_*` vars** — server-side STT was removed; those do nothing. STT is browser-only (Web Speech API).
-- **No shared `lib/api`** — each frontend hook builds its own API_URL from `VITE_BACKEND_PORT`.
-- **`tsc -b`, not `tsc --noEmit`** — root tsconfig is a project-references solution; repo has ~18 pre-existing `tsc -b` errors that don't affect dev/vite.
-- **Subtitles synced to TTS audio** — `audioChunk` drives visibility; clear ~3s after `onQueueEmpty`. Live component is `AvatarSubtitleBar.tsx` (no `SubtitleOverlay` — that's dead code).
+- **All backend calls go through [lib/api.ts](frontend/src/lib/api.ts)** — `API_URL`, `WS_URL`, `apiFetch`. Never re-derive an origin in a hook: bare relative paths work in `vite dev` (proxy) but 404 in a production build. `VITE_BACKEND_HOST` overrides `localhost`.
+- **`tsc -b`, not `tsc --noEmit`** — root tsconfig is a project-references solution. **`tsc -b` is clean; keep it that way** — a new error is a real error, not background noise.
+- **The Vite proxy only forwards `/vrm`** — needed because VRM model URLs go straight to `GLTFLoader` as root-relative paths and Vite's static server doesn't set `Content-Type` on `.vrm`. Everything else is absolute.
+- **Subtitles synced to TTS audio** — `audioChunk` drives visibility; clear ~3s after `onQueueEmpty`. Live component is `AvatarSubtitleBar.tsx` (`SubtitleOverlay` and its CSS are both gone).
+- **⚠ Agent mode bypasses the character system** — the 🛠 toggle routes through `agent/graph.py`, which builds its prompt from `llm/prompt.py::SYSTEM_PROMPT`, a constant evaluated at import time from **hana**. With it on, every character answers as Hana, with no memory, knowledge, user info, response style or VRM palette. `handle_text_chat` also assembles (and discards) the full prompt on agent turns. Unresolved — do not assume this path mirrors plain LLM mode.
+- **`tts.emotion_map` is written but never read** — `characters/__init__.py` stamps a default into every saved character; nothing consumes it. The live mapping is `bert_vits.py::EMOTION_STYLE_MAP` plus `emotion_modulation.json`.
+- **Fact "relevance" is whitespace-token overlap** — `get_relevant_facts` ranks by word overlap, so Japanese input (no spaces) scores 0 across the board and it degrades to recency. Works, but don't trust it as semantic retrieval.
 - **Settings panels are mutually exclusive** — opening one closes the previous; they swap into the chat panel, avatar stays visible. Mic button is in `TextInput` (not under avatar), EN/JP toggle inline.
 
 ## Current LLM Models
@@ -135,6 +138,8 @@ frontend/public/{vrm/models.json, animation_vrma/animations.json}
 ## Recent Milestones
 
 Newest first. Full history: `git log`.
+
+- **2026-09-09**: Maintainability pass. Removed 10 unreferenced frontend files (AnimationPanel/ModelSelector/TtsPacingPanel forks, CharacterSelector, EmotionMapEditor, UnsavedChangesModal, sentenceParser, components.css, Vite-template README) plus ~178 lines of orphaned CSS and dead backend symbols. `tsc -b` 18 errors → **0**. Fixed path traversal in `/vrm` + `/animation`. Batched `touch_episodes` (5 commits → 1 per turn). Added `frontend/src/lib/api.ts` as the single backend origin, fixing relative fetches that 404'd in production builds. Dropped langchain-community + playwright deps.
 
 - **2026-06-16**: Condensed CLAUDE.md; README rewritten to match current architecture (removed dead faster-whisper STT, added memory/knowledge/VRMA/emotion envelope/7 characters).
 - **2026-06-14**: Characters `mornye` + `sparkle` added (7 total). Expression-envelope engine + per-sentence face fixes (closing_eyes leak, wink interference, stale-closure off-by-one, premature meta clear). First-message latency fix (Langfuse handler + TTS CUDA warmup moved to `lifespan`). Removed dead STT stack (`faster-whisper` + 16 deps, `stt/`, `useAudioCapture.ts`). Carlotta canon rewrite. User Info redesign (9 fields). VRM canvas per-frame resize fix.

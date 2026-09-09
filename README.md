@@ -207,7 +207,7 @@ All config is via environment variables in `.env` (copy from `.env.example`):
 | `SPOTIPY_CLIENT_ID` / `SPOTIPY_CLIENT_SECRET` | No | Spotify agent tools |
 | `GOOGLE_SEARCH_API_KEY` / `GOOGLE_SEARCH_CX` | No | Google Search agent tool |
 
-> `WHISPER_*` vars in `.env.example` are **deprecated/no-op** — speech recognition is now browser-side only.
+> Speech recognition is browser-side only (Web Speech API) — there are no STT server vars.
 
 ## How It Works
 
