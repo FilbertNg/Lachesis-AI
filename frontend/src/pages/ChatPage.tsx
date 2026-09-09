@@ -21,13 +21,6 @@ import { AnimationPanelContent } from "../components/AnimationPanelContent";
 import { ModelSelectorContent } from "../components/ModelSelectorContent";
 import { KnowledgePanel } from "../components/KnowledgePanel";
 import { SettingsOverlay } from "../components/SettingsOverlay";
-import { UnsavedChangesModal } from "../components/UnsavedChangesModal";
-
-/** Supported voice input languages with BCP-47 codes. */
-const VOICE_LANGUAGES = [
-  { code: "en-US", label: "EN", title: "English" },
-  { code: "ja-JP", label: "JP", title: "日本語" },
-] as const;
 
 export function ChatPage() {
   const navigate = useNavigate();
@@ -44,8 +37,6 @@ export function ChatPage() {
     audioChunk,
     audioSequence,
     activeCharacter,
-    characters,
-    switchCharacter,
     conversations,
     activeConversationId,
     activeConversationName,
@@ -55,8 +46,6 @@ export function ChatPage() {
     onChunkStart,
     currentPlayingSequence,
     sendVRMPalette,
-    emotionPalette,
-    hasWink,
     winkFireKey,
     activeSentence,
     onPlaybackStart,
@@ -128,7 +117,7 @@ export function ChatPage() {
   }, []);
 
   // Settings panel and subtitle hooks
-  const { activePanel, togglePanel, closePanel, isDirty, setDirty } = useSettingsPanel();
+  const { activePanel, togglePanel, closePanel } = useSettingsPanel();
   const subtitleSettings = useSubtitleSettings();
 
   // Current subtitle for avatar display — synced to the actually playing TTS chunk

@@ -138,7 +138,7 @@ interface VoiceDisplayPanelProps {
   onClose: () => void;
 }
 
-export function VoiceDisplayPanel({ subtitleSettings, onSubtitleChange, onClose }: VoiceDisplayPanelProps) {
+export function VoiceDisplayPanel({ subtitleSettings, onSubtitleChange }: VoiceDisplayPanelProps) {
   const { settings, loading, saving, error, dirty, save, updateEmotion } = usePacingSettings();
   const [expandedEmotion, setExpandedEmotion] = useState<string | null>(null);
   const [customPacingEnabled, setCustomPacingEnabled] = useState(true);

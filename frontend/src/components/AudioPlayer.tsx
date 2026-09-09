@@ -37,7 +37,7 @@ export function AudioPlayer({ audioChunk, audioSequence, onAmplitude, onChunkSta
   const chunkCounterRef = useRef(0);
 
   /** Ref to the latest playNext — breaks the dependency cycle that causes double-enqueue. */
-  const playNextRef = useRef<() => Promise<void>>();
+  const playNextRef = useRef<(() => Promise<void>) | null>(null);
 
   /** Pause between sentences (ms) for natural speech rhythm. */
   const INTER_SENTENCE_GAP_MS = 300;
@@ -190,19 +190,4 @@ export function AudioPlayer({ audioChunk, audioSequence, onAmplitude, onChunkSta
 
   // This component doesn't render anything visible
   return null;
-}
-
-/**
- * Hook to extract audio chunks from the WebSocket messages
- * and manage the AudioPlayer state.
- */
-export function useAudioQueue() {
-  const [audioChunk, setAudioChunk] = useState<string | null>(null);
-  const [amplitude, setAmplitude] = useState(0);
-
-  const enqueueAudio = useCallback((base64Data: string) => {
-    setAudioChunk(base64Data);
-  }, []);
-
-  return { audioChunk, amplitude, setAmplitude, enqueueAudio };
 }

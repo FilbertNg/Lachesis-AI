@@ -149,7 +149,7 @@ export function retargetClipsForVRM(vrm: VRM): void {
   }
 
   // Add look-at quaternion proxy (needed for VRMA look-at animation tracks)
-  lookAtProxy = new VRMLookAtQuaternionProxy(vrm.lookAt);
+  lookAtProxy = new VRMLookAtQuaternionProxy(vrm.lookAt!);
   lookAtProxy.name = "lookAtQuaternionProxy";
   vrm.scene.add(lookAtProxy);
 

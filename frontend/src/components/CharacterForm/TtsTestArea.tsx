@@ -34,7 +34,7 @@ export function TtsTestArea({
   const [selectedStyle, setSelectedStyle] = useState("");
   const [playState, setPlayState] = useState<PlayState>("idle");
   const [error, setError] = useState<string | null>(null);
-  const audioRef = useRef<Audio | null>(null);
+  const audioRef = useRef<HTMLAudioElement | null>(null);
 
   // Derive available styles for the currently selected model
   const currentModel = ttsModels.find((m) => m.name === modelName);
