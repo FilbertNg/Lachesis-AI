@@ -11,6 +11,20 @@ from typing import Any
 
 # ── Semantic memory (facts about the user) ──────────────────────────────────
 
+# Categories the extractor is allowed to assign. Enforced in
+# fact_extraction.py — an LLM-supplied category outside this set is dropped.
+VALID_CATEGORIES: tuple[str, ...] = (
+    "identity",
+    "preference",
+    "interest",
+    "personality",
+    "schedule",
+    "relationship",
+    "skill",
+    "achievement",
+)
+
+
 @dataclass
 class SemanticFact:
     """A single fact about the user."""
@@ -19,6 +33,7 @@ class SemanticFact:
     user_id: int = 1
     category: str = "identity"
     key_fact: str = ""
+    said_as: str | None = None   # original phrasing, when it was not English
     confidence: float = 1.0
     source: str = "extracted"  # 'extracted' | 'user_stated' | 'inferred'
     created_at: str = ""

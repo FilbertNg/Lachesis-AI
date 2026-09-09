@@ -123,26 +123,39 @@ def get_session_first_message_time(
 def upsert_fact(
     category: str,
     key_fact: str,
+    said_as: str | None = None,
     confidence: float = 1.0,
     source: str = "extracted",
     user_id: int = DEFAULT_USER_ID,
 ) -> int:
-    """Insert or update a semantic fact. Returns the row ID."""
+    """Insert or update a semantic fact. Returns the row ID.
+
+    `key_fact` is the canonical English form and the dedupe key, so the same
+    fact stated in either language updates one row. `said_as` carries the
+    user's original phrasing; passing None leaves any stored phrasing intact
+    rather than erasing it.
+    """
     db = get_db()
     now = _now()
-    # Try update first
-    cur = db.execute(
-        """UPDATE semantic_memory
-           SET confidence = ?, source = ?, updated_at = ?
-           WHERE user_id = ? AND category = ? AND key_fact = ?""",
-        (confidence, source, now, user_id, category, key_fact),
-    )
-    if cur.rowcount == 0:
-        # Insert new
+    if said_as is None:
         cur = db.execute(
-            """INSERT INTO semantic_memory (user_id, category, key_fact, confidence, source)
-               VALUES (?, ?, ?, ?, ?)""",
-            (user_id, category, key_fact, confidence, source),
+            """UPDATE semantic_memory
+               SET confidence = ?, source = ?, updated_at = ?
+               WHERE user_id = ? AND category = ? AND key_fact = ?""",
+            (confidence, source, now, user_id, category, key_fact),
+        )
+    else:
+        cur = db.execute(
+            """UPDATE semantic_memory
+               SET confidence = ?, source = ?, updated_at = ?, said_as = ?
+               WHERE user_id = ? AND category = ? AND key_fact = ?""",
+            (confidence, source, now, said_as, user_id, category, key_fact),
+        )
+    if cur.rowcount == 0:
+        cur = db.execute(
+            """INSERT INTO semantic_memory (user_id, category, key_fact, said_as, confidence, source)
+               VALUES (?, ?, ?, ?, ?, ?)""",
+            (user_id, category, key_fact, said_as, confidence, source),
         )
     db.commit()
     return cur.lastrowid  # type: ignore[return-value]
@@ -154,7 +167,7 @@ def get_all_facts(
     """Get all semantic facts for a user, grouped by category."""
     db = get_db()
     rows = db.query_all(
-        """SELECT id, user_id, category, key_fact, confidence, source, created_at, updated_at
+        """SELECT id, user_id, category, key_fact, said_as, confidence, source, created_at, updated_at
            FROM semantic_memory
            WHERE user_id = ?
            ORDER BY category, updated_at DESC""",
@@ -166,6 +179,7 @@ def get_all_facts(
             user_id=row["user_id"],
             category=row["category"],
             key_fact=row["key_fact"],
+            said_as=row["said_as"],
             confidence=row["confidence"],
             source=row["source"],
             created_at=row["created_at"],
