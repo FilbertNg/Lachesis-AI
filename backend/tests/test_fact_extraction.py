@@ -57,3 +57,150 @@ class TestSaidAsPersistence:
         upsert_fact(category="preference", key_fact="Likes ramen", said_as=None)
 
         assert get_all_facts()[0].said_as == "ラーメンが好き"
+
+
+from unittest.mock import AsyncMock, MagicMock, patch
+
+
+def _mock_llm(content: str):
+    """Patch get_llm so ainvoke returns `content`. Returns the patch context."""
+    fake = MagicMock()
+    fake.ainvoke = AsyncMock(return_value=MagicMock(content=content))
+    return patch("app.llm.provider.get_llm", return_value=fake)
+
+
+def _seed_messages(session_id: str, pairs: list[tuple[str, str]]) -> None:
+    from app.memory.store import log_message
+
+    for role, content in pairs:
+        log_message(session_id, role, content)
+
+
+class TestHasJapanese:
+    def test_detects_hiragana_katakana_kanji(self):
+        from app.memory.fact_extraction import has_japanese
+
+        assert has_japanese("ラーメンが好き")
+        assert has_japanese("私は猫を飼っています")
+        assert has_japanese("I like ラーメン")
+
+    def test_latin_only_is_false(self):
+        from app.memory.fact_extraction import has_japanese
+
+        assert not has_japanese("I like ramen")
+        assert not has_japanese("")
+
+
+class TestParseFactsResponse:
+    def test_parses_plain_json_array(self):
+        from app.memory.fact_extraction import parse_facts_response
+
+        out = parse_facts_response('[{"category":"preference","fact_en":"Likes ramen","said_as":"ラーメンが好き"}]')
+        assert out == [{"category": "preference", "fact_en": "Likes ramen", "said_as": "ラーメンが好き"}]
+
+    def test_parses_markdown_wrapped_json(self):
+        from app.memory.fact_extraction import parse_facts_response
+
+        raw = '```json\n[{"category":"identity","fact_en":"Lives in Jakarta","said_as":null}]\n```'
+        out = parse_facts_response(raw)
+        assert len(out) == 1
+        assert out[0]["fact_en"] == "Lives in Jakarta"
+
+    def test_malformed_json_returns_empty(self):
+        from app.memory.fact_extraction import parse_facts_response
+
+        assert parse_facts_response("sorry, I could not do that") == []
+
+    def test_non_list_json_returns_empty(self):
+        from app.memory.fact_extraction import parse_facts_response
+
+        assert parse_facts_response('{"category":"identity"}') == []
+
+
+@pytest.mark.asyncio
+class TestExtractFactsLLM:
+    async def test_stores_valid_facts(self, tmp_db):
+        from app.memory.fact_extraction import extract_facts_llm
+        from app.memory.store import get_all_facts
+
+        _seed_messages("s1", [("user", "ラーメンが好きです"), ("assistant", "いいですね")])
+        payload = '[{"category":"preference","fact_en":"Likes ramen","said_as":"ラーメンが好き"}]'
+        with _mock_llm(payload):
+            n = await extract_facts_llm("s1")
+
+        assert n == 1
+        facts = get_all_facts()
+        assert facts[0].key_fact == "Likes ramen"
+        assert facts[0].said_as == "ラーメンが好き"
+
+    async def test_drops_unknown_category_not_the_batch(self, tmp_db):
+        from app.memory.fact_extraction import extract_facts_llm
+        from app.memory.store import get_all_facts
+
+        _seed_messages("s1", [("user", "hi"), ("assistant", "hello")])
+        payload = (
+            '[{"category":"bogus","fact_en":"Nonsense","said_as":null},'
+            ' {"category":"identity","fact_en":"Lives in Jakarta","said_as":null}]'
+        )
+        with _mock_llm(payload):
+            n = await extract_facts_llm("s1")
+
+        assert n == 1
+        assert [f.key_fact for f in get_all_facts()] == ["Lives in Jakarta"]
+
+    async def test_drops_said_as_when_not_japanese(self, tmp_db):
+        """An English original adds nothing over key_fact — don't spend budget on it."""
+        from app.memory.fact_extraction import extract_facts_llm
+        from app.memory.store import get_all_facts
+
+        _seed_messages("s1", [("user", "I like ramen"), ("assistant", "nice")])
+        payload = '[{"category":"preference","fact_en":"Likes ramen","said_as":"I like ramen"}]'
+        with _mock_llm(payload):
+            await extract_facts_llm("s1")
+
+        assert get_all_facts()[0].said_as is None
+
+    async def test_enforces_length_bounds(self, tmp_db):
+        from app.memory.fact_extraction import extract_facts_llm
+        from app.memory.store import get_all_facts
+
+        _seed_messages("s1", [("user", "hi"), ("assistant", "hello")])
+        payload = (
+            '[{"category":"identity","fact_en":"ab","said_as":null},'
+            f' {{"category":"identity","fact_en":"{"x" * 201}","said_as":null}},'
+            ' {"category":"identity","fact_en":"Lives in Jakarta","said_as":null}]'
+        )
+        with _mock_llm(payload):
+            n = await extract_facts_llm("s1")
+
+        assert n == 1
+        assert get_all_facts()[0].key_fact == "Lives in Jakarta"
+
+    async def test_llm_failure_returns_none_and_does_not_raise(self, tmp_db):
+        """None, not 0 — the caller must be able to tell failure from 'no facts'."""
+        from app.memory.fact_extraction import extract_facts_llm
+
+        _seed_messages("s1", [("user", "hi"), ("assistant", "hello")])
+        fake = MagicMock()
+        fake.ainvoke = AsyncMock(side_effect=RuntimeError("provider down"))
+        with patch("app.llm.provider.get_llm", return_value=fake):
+            assert await extract_facts_llm("s1") is None
+
+    async def test_no_facts_found_returns_zero_not_none(self, tmp_db):
+        """An empty result is a successful pass — the watermark should advance."""
+        from app.memory.fact_extraction import extract_facts_llm
+
+        _seed_messages("s1", [("user", "hi"), ("assistant", "hello")])
+        with _mock_llm("[]"):
+            assert await extract_facts_llm("s1") == 0
+
+    async def test_skips_when_too_few_messages(self, tmp_db):
+        """One message is not worth an LLM call — it must not be made at all."""
+        from app.memory.fact_extraction import extract_facts_llm
+
+        _seed_messages("s1", [("user", "hi")])
+        fake = MagicMock()
+        fake.ainvoke = AsyncMock(return_value=MagicMock(content="[]"))
+        with patch("app.llm.provider.get_llm", return_value=fake):
+            assert await extract_facts_llm("s1") == 0
+        fake.ainvoke.assert_not_called()
